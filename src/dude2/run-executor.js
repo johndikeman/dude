@@ -26,6 +26,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   const impl = opts.runImplPath ?? cfg.runImpl ?? defaultV1AgentPath();
   const purpose = entry.type === "purpose" ? purposeFromEntry(entry) : null;
   const runSessionDir = path.join(cfg.sessionDir, entry.runId);
+  const trigger = describeTrigger(entry);
 
   const args = ["--once"];
   if (purpose) args.push("--purpose", purpose);
@@ -48,6 +49,12 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     // dude2 markers the run can see for its own bookkeeping
     DUDE2_RUN_ID: entry.runId,
     DUDE2_QUEUE_ID: String(entry.id),
+    // what caused this run. v1's notify module uses TRIGGER_TEXT in its
+    // start/finish pings and suppresses the pings entirely for discord-
+    // triggered runs (the final reply is forwarded to the thread instead).
+    DUDE2_TRIGGER_SOURCE: entry.source,
+    DUDE2_TRIGGER_TEXT: trigger.text,
+    DUDE2_NOTIFY: trigger.silent ? "off" : "on",
     DUDE2_DISCORD_CHANNEL_ID: entry.channelId || "",
     DUDE2_CONFIG_DIR: cfg.configDir,
     DUDE2_SESSION_DIR: cfg.sessionDir,
@@ -69,6 +76,35 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   env.DUDE_LAST_RUN_FILE = cfg.lastRunFile;
 
   return { cmd: process.execPath, args: [impl, ...args], env, runSessionDir, purpose };
+}
+
+/**
+ * human-readable cause of a run + whether start/finish pings should be
+ * silenced. explicitly-triggered discord runs are silent: john already sees
+ * the thread/reply, so "dude run starting/finished" is just noise. every
+ * other trigger names its actual source so scheduled pings are actionable.
+ * an explicit entry.trigger (set by the watcher/drop/CLI) wins.
+ */
+export function describeTrigger(entry = {}) {
+  const explicit = typeof entry.trigger === "string" ? entry.trigger.trim() : "";
+  const silent = entry.source === "discord";
+  if (explicit) return { text: explicit, silent };
+  switch (entry.source) {
+    case "discord":
+      return { text: "discord message", silent: true };
+    case "file-watch":
+      return { text: "index file edit", silent: false };
+    case "file-drop":
+      return { text: "called by another agent", silent: false };
+    case "schedule":
+      return { text: "scheduled cron", silent: false };
+    case "wait-runner":
+      return { text: "wait-runner update", silent: false };
+    case "api":
+      return { text: "api enqueue", silent: false };
+    default:
+      return { text: "scheduled run", silent: false };
+  }
 }
 
 function purposeFromEntry(entry) {

@@ -6,8 +6,11 @@ import path from "node:path";
 import {
   startedMessage,
   finishedMessage,
+  finalReplyMessage,
   resolveNotifyChannelId,
   sendNotify,
+  resolveRunTrigger,
+  shouldNotifyRun,
 } from "./src/notify.js";
 
 const results = [];
@@ -42,6 +45,26 @@ await Promise.all([
     assert.ok(!msg.includes("purpose:"));
   }),
 
+  test("resolveRunTrigger prefers the dude2 trigger text, falls back to purpose/scheduled", () => {
+    assert.strictEqual(
+      resolveRunTrigger({ env: { DUDE2_TRIGGER_TEXT: "dude2-tasks edit" }, purpose: "eng-orchestrator" }),
+      "dude2-tasks edit",
+    );
+    assert.strictEqual(
+      resolveRunTrigger({ env: {}, purpose: "prediction-markets" }),
+      "purpose prediction-markets",
+    );
+    assert.strictEqual(resolveRunTrigger({ env: {} }), "scheduled run");
+    // blank env text is not a trigger
+    assert.strictEqual(resolveRunTrigger({ env: { DUDE2_TRIGGER_TEXT: "  " } }), "scheduled run");
+  }),
+
+  test("shouldNotifyRun is false only for explicit off", () => {
+    assert.strictEqual(shouldNotifyRun({ env: {} }), true);
+    assert.strictEqual(shouldNotifyRun({ env: { DUDE2_NOTIFY: "on" } }), true);
+    assert.strictEqual(shouldNotifyRun({ env: { DUDE2_NOTIFY: "off" } }), false);
+  }),
+
   test("finishedMessage ok outcome with summary", () => {
     const msg = finishedMessage({
       outcome: "ok",
@@ -49,6 +72,11 @@ await Promise.all([
     });
     assert.ok(msg.startsWith("✅ dude run finished"));
     assert.ok(msg.includes("shipped the thing"));
+  }),
+
+  test("finishedMessage names the trigger that caused the run", () => {
+    const msg = finishedMessage({ outcome: "ok", trigger: "ai-projects edit" });
+    assert.ok(msg.startsWith("✅ dude run finished (ai-projects edit)"));
   }),
 
   test("finishedMessage failed outcome includes truncated error", () => {
@@ -77,6 +105,33 @@ await Promise.all([
   test("finishedMessage loop-abort outcome", () => {
     const msg = finishedMessage({ outcome: "loop-abort" });
     assert.ok(msg.startsWith("🛑 dude run aborted"));
+  }),
+
+  test("finalReplyMessage relays the assistant text verbatim (no ping header)", () => {
+    const msg = finalReplyMessage({ outcome: "ok", summary: "done — opened PR #138" });
+    assert.strictEqual(msg, "done — opened PR #138");
+  }),
+
+  test("finalReplyMessage always surfaces errors even without a summary", () => {
+    const msg = finalReplyMessage({ outcome: "failed", err: "model quota exhausted" });
+    assert.ok(msg.includes("model quota exhausted"));
+    assert.ok(!msg.includes("dude run finished"));
+  }),
+
+  test("finalReplyMessage keeps summary after an error", () => {
+    const msg = finalReplyMessage({ outcome: "failed", err: "boom", summary: "partial work" });
+    assert.ok(msg.startsWith("❌ boom"));
+    assert.ok(msg.endsWith("partial work"));
+  }),
+
+  test("finalReplyMessage never vanishes silently on a clean empty run", () => {
+    const msg = finalReplyMessage({ outcome: "ok" });
+    assert.ok(msg.includes("without a final reply"));
+  }),
+
+  test("finalReplyMessage truncates to the discord cap", () => {
+    const msg = finalReplyMessage({ outcome: "ok", summary: "z".repeat(5000) });
+    assert.ok(msg.length <= 1900);
   }),
 
   test("resolveNotifyChannelId env var priority + cleanup (serialized)", () => {

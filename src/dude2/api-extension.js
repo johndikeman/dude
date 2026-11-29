@@ -86,7 +86,18 @@ export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = f
   const dir = queueDropDir(cfgDir, env);
   fsMod.mkdirSync(dir, { recursive: true });
   const channelId = env.DUDE2_DISCORD_CHANNEL_ID || null;
-  const drop = { ...(purpose ? { purpose } : {}), context, ...(channelId ? { channelId } : {}) };
+  // spawn_run is, by construction, an agent asking for another agent. name
+  // the parent run when we're inside one so the target run's discord ping
+  // says who called it instead of the old generic "scheduled run".
+  const trigger = env.DUDE2_RUN_ID
+    ? `called by another agent (run ${env.DUDE2_RUN_ID})`
+    : "called by another agent";
+  const drop = {
+    ...(purpose ? { purpose } : {}),
+    context,
+    trigger,
+    ...(channelId ? { channelId } : {}),
+  };
   const file = path.join(dir, `spawn-${Date.now()}-${Math.floor(Math.random() * 1e6)}.json`);
   fsMod.writeFileSync(file, JSON.stringify(drop));
   return { file, type: purpose ? "purpose" : "prompt", context };

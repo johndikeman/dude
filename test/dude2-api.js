@@ -38,11 +38,17 @@ test("discord_send builds numbered-choice payload and files a reply", (t) => {
   assert.match(payload.text, /reply with the number/);
 
   const dir = tmp(t);
-  const file = fileDiscordSend(dir, payload);
-  const roundtrip = JSON.parse(fs.readFileSync(file, "utf8"));
-  assert.equal(roundtrip.text, payload.text);
-  assert.ok(fs.existsSync(path.join(dir, "replies")));
-  assert.ok(file.startsWith(repliesDir(dir)));
+  const oldRepliesDir = process.env.DUDE2_REPLIES_DIR;
+  delete process.env.DUDE2_REPLIES_DIR; // keep the test hermetic inside a dude2 run
+  try {
+    const file = fileDiscordSend(dir, payload);
+    const roundtrip = JSON.parse(fs.readFileSync(file, "utf8"));
+    assert.equal(roundtrip.text, payload.text);
+    assert.ok(fs.existsSync(path.join(dir, "replies")));
+    assert.ok(file.startsWith(repliesDir(dir)));
+  } finally {
+    if (oldRepliesDir !== undefined) process.env.DUDE2_REPLIES_DIR = oldRepliesDir;
+  }
 });
 
 test("discord_send throws on empty text", () => {
@@ -51,16 +57,28 @@ test("discord_send throws on empty text", () => {
 
 test("spawn_run drops a queue.d file the dispatcher ingests (purpose vs prompt)", (t) => {
   const dir = tmp(t);
-  const p = fileSpawnRun(dir, { purpose: "eng-orchestrator", context: "stage: implement" });
+  const p = fileSpawnRun(dir, { purpose: "eng-orchestrator", context: "stage: implement" }, fs, {});
   assert.equal(p.type, "purpose");
   assert.ok(fs.existsSync(p.file));
-  assert.ok(p.file.startsWith(queueDropDir(dir)));
+  assert.ok(p.file.startsWith(queueDropDir(dir, {})));
   const parsed = JSON.parse(fs.readFileSync(p.file, "utf8"));
-  assert.deepEqual(parsed, { purpose: "eng-orchestrator", context: "stage: implement" });
+  assert.deepEqual(parsed, {
+    purpose: "eng-orchestrator",
+    context: "stage: implement",
+    trigger: "called by another agent",
+  });
 
-  const p2 = fileSpawnRun(dir, { context: "just a prompt" });
+  const p2 = fileSpawnRun(dir, { context: "just a prompt" }, fs, {});
   assert.equal(p2.type, "prompt");
-  assert.deepEqual(JSON.parse(fs.readFileSync(p2.file, "utf8")), { context: "just a prompt" });
+  assert.deepEqual(JSON.parse(fs.readFileSync(p2.file, "utf8")), {
+    context: "just a prompt",
+    trigger: "called by another agent",
+  });
+  const parent = fileSpawnRun(dir, { context: "from a run" }, fs, { DUDE2_RUN_ID: "run-parent" });
+  assert.equal(
+    JSON.parse(fs.readFileSync(parent.file, "utf8")).trigger,
+    "called by another agent (run run-parent)",
+  );
   const inherited = fileSpawnRun(dir, { purpose: "eng-orchestrator", context: "stage=test" }, fs, { DUDE2_DISCORD_CHANNEL_ID: "thread-1" });
   assert.equal(JSON.parse(fs.readFileSync(inherited.file, "utf8")).channelId, "thread-1");
 });

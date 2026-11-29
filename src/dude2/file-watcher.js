@@ -17,6 +17,7 @@ export function watchSpecs(cfg) {
       entry: (content) => ({
         source: "file-watch",
         type: "prompt",
+        trigger: "dude2-tasks edit",
         context: `the task file ${cfg.tasksFile} changed and has been quiet for ${Math.round(cfg.fileQuietMs / 60000)} minutes. process its current tasks.\n\n${checklist(content)}`,
         dedupeKey: `file-watch:dude2-tasks:${checklistHash(content)}`,
       }),
@@ -27,6 +28,7 @@ export function watchSpecs(cfg) {
       entry: (content) => ({
         source: "file-watch",
         type: "purpose",
+        trigger: "ai-projects edit",
         context: `purpose: eng-orchestrator\nsupervisor mode: ${cfg.projectsFile} changed and has been quiet for ${Math.round(cfg.fileQuietMs / 60000)} minutes. advance ready projects in the dude2 engineering pipeline.\n\n${checklist(content)}`,
         dedupeKey: `file-watch:ai-projects:${checklistHash(content)}`,
       }),

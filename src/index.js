@@ -35,7 +35,14 @@ import { pathToFileURL } from "url";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { loadPurpose, parsePurposeArgs } from "./purpose.js";
 import { resolveDefaultSkillPaths } from "./default-skills.js";
-import { sendNotify, startedMessage, finishedMessage } from "./notify.js";
+import {
+  sendNotify,
+  startedMessage,
+  finishedMessage,
+  finalReplyMessage,
+  resolveRunTrigger,
+  shouldNotifyRun,
+} from "./notify.js";
 import {
   readLock,
   acquireLock,
@@ -340,6 +347,7 @@ client.on("messageCreate", async (message) => {
  * discord hiccup must never delay or crash the run (see notify.js).
  */
 async function notifyRunStart({ trigger, purpose, context }) {
+  if (!shouldNotifyRun()) return;
   try {
     if (process.env.DUDE2_RUN_ID) {
       fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
@@ -364,19 +372,39 @@ async function notifyRunStart({ trigger, purpose, context }) {
   }
 }
 
-async function notifyRunFinish({ outcome, summary, err, sessionFile }) {
+async function notifyRunFinish({ outcome, trigger, summary, err, sessionFile }) {
+  if (!shouldNotifyRun()) {
+    // discord-triggered runs stay silent for start/finish pings, but the
+    // session's final reply (and any error) must still land in the thread.
+    // without this the trigger-aware silence fix ate the run's only output.
+    if (process.env.DUDE2_RUN_ID) {
+      try {
+        const text = finalReplyMessage({ outcome, summary, err });
+        if (text) {
+          fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
+            runId: process.env.DUDE2_RUN_ID,
+            text,
+            channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
+          });
+        }
+      } catch (e) {
+        log(`notify: final reply failed: ${e?.message || e}`);
+      }
+    }
+    return;
+  }
   try {
     if (process.env.DUDE2_RUN_ID) {
       fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
         runId: process.env.DUDE2_RUN_ID,
-        text: finishedMessage({ outcome, summary, err, sessionFile }),
+        text: finishedMessage({ outcome, trigger, summary, err, sessionFile }),
         channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
       });
       return;
     }
     const msg = await sendNotify({
       existingClient: getScheduledPresenceClient() || client,
-      content: finishedMessage({ outcome, summary, err, sessionFile }),
+      content: finishedMessage({ outcome, trigger, summary, err, sessionFile }),
       paths: getPaths(),
       log,
     });
@@ -553,12 +581,15 @@ async function runCycle(message = null, sessionFileToResume = null) {
   // loads a purpose-specific prompt + skills for special-purpose runs
   // (e.g. prediction-markets). the discord/watch path never passes --purpose.
   const { purpose: purposeName, context } = parsePurposeArgs(process.argv);
+  const runTrigger = resolveRunTrigger({ purpose: purposeName });
 
   // john: ping discord when a NON-discord-triggered run starts + finishes
   // (scheduled cron + wait-fired --once runs used to be silent there).
+  // explicitly-triggered discord runs (DUDE2_NOTIFY=off) stay silent; other
+  // dude2 runs name their actual cause via DUDE2_TRIGGER_TEXT.
   if (!message) {
     void notifyRunStart({
-      trigger: purposeName ? `purpose ${purposeName}` : "scheduled run",
+      trigger: runTrigger,
       purpose: purposeName,
       context,
     });
@@ -847,6 +878,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
           } else {
             void notifyRunFinish({
               outcome: "loop-abort",
+              trigger: runTrigger,
               summary: loopAbortSummary(
                 loopSignature ?? "(unknown)",
                 loopRepeats || LOOP_THRESHOLD,
@@ -958,6 +990,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
           // mapping lets john reply-to the ping to continue the session.
           void notifyRunFinish({
             outcome: lastRunHitQuotaLimit ? "failed" : "ok",
+            trigger: runTrigger,
             summary: lastAssistantMessage || undefined,
             err: err || undefined,
             sessionFile: session.sessionFile,
@@ -1003,6 +1036,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
         } else {
           void notifyRunFinish({
             outcome: "failed",
+            trigger: runTrigger,
             err: finalError,
             sessionFile: session.sessionFile,
           });
@@ -1042,6 +1076,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
     } else {
       void notifyRunFinish({
         outcome: "failed",
+        trigger: runTrigger,
         err: e?.message || e,
         sessionFile: session?.sessionFile,
       });
@@ -1064,6 +1099,7 @@ if (isOneShot) {
     // and the session-event finish pings can fire) must surface here too.
     void notifyRunFinish({
       outcome: "failed",
+      trigger: resolveRunTrigger({ purpose: parsePurposeArgs(process.argv).purpose }),
       err: e?.message || e,
     });
   });

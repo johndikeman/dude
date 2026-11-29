@@ -6,6 +6,12 @@
 // later. this module posts a short start + finish message to a notify
 // channel.
 //
+// john (2026-11-29): don't ping for runs explicitly triggered via discord
+// (the thread reply is the visible output), and name the actual cause in
+// scheduled pings instead of the old generic "scheduled run". dude2-run
+// passes DUDE2_NOTIFY=off + DUDE2_TRIGGER_TEXT through the run env; index.js
+// decides whether to call these helpers.
+//
 // the long-running discord service already has a logged-in client — reuse
 // it. the --once processes (cron + wait-fired, incl. purposes) never call
 // client.login(), so here we lazily create a minimal client, login, send,
@@ -22,6 +28,22 @@ const LAZY_SEND_TIMEOUT_MS = 15_000;
 /** hard discord message cap (2000) minus a safety margin */
 const MAX_MESSAGE_LEN = 1900;
 
+/**
+ * what to name as the cause of a run. dude2-run sets DUDE2_TRIGGER_TEXT
+ * (e.g. "dude2-tasks edit", "called by another agent"); plain v1 runs fall
+ * back to purpose/scheduled as before.
+ */
+export function resolveRunTrigger({ env = process.env, purpose = null } = {}) {
+  const fromEnv = env.DUDE2_TRIGGER_TEXT?.trim();
+  if (fromEnv) return fromEnv;
+  return purpose ? `purpose ${purpose}` : "scheduled run";
+}
+
+/** should this process post start/finish pings at all? */
+export function shouldNotifyRun({ env = process.env } = {}) {
+  return env.DUDE2_NOTIFY !== "off";
+}
+
 /** start-of-run notification text. context summaries are truncated to fit. */
 export function startedMessage({ trigger, purpose, context }) {
   const bits = [];
@@ -32,7 +54,7 @@ export function startedMessage({ trigger, purpose, context }) {
 }
 
 /** end-of-run notification text. everything truncated to fit discord's cap. */
-export function finishedMessage({ outcome, summary, err, sessionFile }) {
+export function finishedMessage({ outcome, trigger, summary, err, sessionFile }) {
   let head;
   switch (outcome) {
     case "ok":
@@ -47,7 +69,7 @@ export function finishedMessage({ outcome, summary, err, sessionFile }) {
     default:
       head = "⚪ dude run ended";
   }
-  let msg = head;
+  let msg = trigger ? `${head} (${trigger})` : head;
   if (err) msg += `\nerror: ${String(err).slice(0, 600)}`;
   if (sessionFile) msg += `\nsession: ${sessionFile}`;
   if (summary) {
@@ -55,6 +77,25 @@ export function finishedMessage({ outcome, summary, err, sessionFile }) {
     if (budget > 0) msg += `\n${String(summary).slice(0, budget)}`;
   }
   return msg;
+}
+
+/**
+ * text for the final reply of a silent (discord-triggered) run. unlike
+ * finishedMessage there is no start/finish header: the thread reply is the
+ * run's visible output. errors always come through, and a run that ends
+ * without any final text still gets a small notice instead of vanishing
+ * silently.
+ */
+export function finalReplyMessage({ outcome, summary, err }) {
+  const parts = [];
+  if (err) parts.push(`❌ ${String(err).slice(0, 600)}`);
+  if (summary && String(summary).trim()) parts.push(String(summary).trim());
+  if (parts.length === 0) {
+    if (outcome === "ok") return "⚠️ dude run ended without a final reply";
+    return "⚪ dude run ended without output";
+  }
+  const msg = parts.join("\n");
+  return msg.length > MAX_MESSAGE_LEN ? msg.slice(0, MAX_MESSAGE_LEN) : msg;
 }
 
 /**
