@@ -154,6 +154,16 @@ in
         });
       };
     };
+    # pi custom model overrides (~/.pi/agent/models.json), managed declaratively.
+    # apiKey values support pi's config value syntax: $ENV_VAR interpolation and
+    # !command execution, so secrets can stay out of the nix store (pi docs,
+    # custom-provider). set on exactly ONE agent instance — v1 and dude2 share
+    # the file path; only the instance that owns it should define this option.
+    piModelsJson = lib.mkOption {
+      type = lib.types.nullOr (lib.types.attrsOf lib.types.unspecified);
+      default = null;
+      description = "full content of ~/.pi/agent/models.json; null leaves the file unmanaged.";
+    };
     gitUserName = lib.mkOption { type = lib.types.str; default = "dudeagent"; };
     gitUserEmail = lib.mkOption { type = lib.types.str; default = "dude@johnf.art"; };
     # compat: the pre-parameterized dude2 module had a wait-timer bridge that
@@ -179,6 +189,16 @@ in
       # package; with both modules imported the plain (higher priority) value wins.
       home.file.".pi/agent/extensions/pi-langfuse-traces.ts".source = lib.mkDefault
         "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/pi-langfuse-traces.ts";
+
+      # declarative pi model overrides (see piModelsJson option)
+    }
+    (lib.mkIf (cfg.piModelsJson != null) {
+      home.file.".pi/agent/models.json" = {
+        text = builtins.toJSON cfg.piModelsJson;
+        mode = "0600";
+      };
+    })
+    {
 
       systemd.user.services."${name}-dispatch" = {
         Unit = { Description = "${name} multi-agent dispatcher"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };

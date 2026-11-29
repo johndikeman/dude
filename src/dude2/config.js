@@ -68,7 +68,9 @@ export function loadConfig(env = process.env) {
     tasksFile: env.DUDE2_TASKS_FILE || null,
     projectsFile: env.DUDE2_PROJECTS_FILE || null,
     // agent runtime knobs
-    model: env.DUDE2_MODEL || "moonshotai/kimi-k3.1-pro",
+    // deepseek v4.1 flash 1017: primary dude2 model (john 2026-11-29) — 1M ctx,
+    // reasoning-capable, $0.15/$0.6 per M tokens (weekly peak pricing double).
+    model: env.DUDE2_MODEL || "deepseek/deepseek-v4.1-flash-1017",
     modelProvider: env.DUDE2_MODEL_PROVIDER || "openrouter",
     fallbackModel: env.DUDE2_FALLBACK_MODEL || "openrouter/free",
     fallbackModelProvider: env.DUDE2_FALLBACK_MODEL_PROVIDER || "openrouter",
