@@ -55,8 +55,8 @@ test("runtime knobs: concurrency cap default 3, env override; runtime cap", () =
   assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_MAX_RUNTIME_MS: "0" }).maxRuntimeMs, 0);
 });
 
-test("primary model default is moonshotai/kimi-k3.1-pro, env-overridable", () => {
-  assert.equal(loadConfig(CLEAN_ENV).model, "moonshotai/kimi-k3.1-pro");
+test("primary model default is deepseek/deepseek-v4.1-flash-1017, env-overridable", () => {
+  assert.equal(loadConfig(CLEAN_ENV).model, "deepseek/deepseek-v4.1-flash-1017");
   assert.equal(loadConfig(CLEAN_ENV).modelProvider, "openrouter");
   assert.equal(
     loadConfig({ ...CLEAN_ENV, DUDE2_MODEL: "z-ai/glm-5.3" }).model,
