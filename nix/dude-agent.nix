@@ -193,7 +193,13 @@ in
       # declarative pi model overrides (see piModelsJson option)
     }
     (lib.mkIf (cfg.piModelsJson != null) {
-      home.file.".pi/agent/models.json".text = builtins.toJSON cfg.piModelsJson;
+      home.file.".pi/agent/models.json" = {
+        text = builtins.toJSON cfg.piModelsJson;
+        # own it hard: the instance that declares piModelsJson supersedes any
+        # pre-existing runtime-managed overrides (standalone hm has no global
+        # backupFileExtension; this avoids activation failure on first deploy)
+        force = true;
+      };
     })
     {
 
