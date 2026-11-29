@@ -6,7 +6,7 @@
 { self, name ? "dude" }:
 { config, lib, pkgs, ... }:
 let
-  cfg = config."services.${name}-agent";
+  cfg = config.services."${name}-agent";
   # units this instance replaces and may stop on activation. v1's units
   # for the dude instance, the dead dude2-wait placeholder for dude2.
   # never stops the other implementation's units or the v1 meal-planner.
@@ -99,7 +99,7 @@ let
     ++ map (vault: syncService vault.name vault.path) cfg.obsidianSync.extraVaults;
 in
 {
-  options."services.${name}-agent" = {
+  options.services."${name}-agent" = {
     enable = lib.mkEnableOption "dude dispatcher agent";
     package = lib.mkOption { type = lib.types.package; default = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
     configDirectory = pathOption "${config.home.homeDirectory}/.config/dude2" "primary agent config directory (kept for queue migration).";
