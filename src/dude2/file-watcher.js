@@ -77,6 +77,34 @@ export function pollWatchFiles({ cfg, db, now = Date.now(), fsMod = fs, enqueueI
   return fired;
 }
 
+/**
+ * re-baseline every watched index to its current checklist hash. called by
+ * the dispatcher after a clean run so the run's OWN edits to ai-tasks /
+ * ai-projects don't trigger another run ~7 minutes later (the self-trigger
+ * cascade v1's wait runner also guards against). human edits made after the
+ * rebaseline still fire normally.
+ */
+export function rebaselineWatchFiles({ cfg, now = Date.now(), fsMod = fs }) {
+  let state = readState(cfg.watchStateFile, fsMod);
+  const rebaselined = [];
+  for (const spec of watchSpecs(cfg)) {
+    let content;
+    try {
+      content = fsMod.readFileSync(spec.file, "utf8");
+    } catch {
+      continue;
+    }
+    state.files[spec.key] = {
+      hash: checklistHash(content),
+      pendingHash: null,
+      lastChangedAt: null,
+    };
+    rebaselined.push(spec.key);
+  }
+  if (rebaselined.length) writeState(cfg.watchStateFile, state, fsMod);
+  return rebaselined;
+}
+
 function readState(file, fsMod) {
   try {
     const parsed = JSON.parse(fsMod.readFileSync(file, "utf8"));
