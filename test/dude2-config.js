@@ -87,6 +87,12 @@ test("default config dir does not collide with v1 under a clean home", () => {
   assert.equal(assertIsolation(cfg, env), true);
 });
 
+test("default indexes are dude2-specific, not v1's ai-tasks.md/ai-projects.md", () => {
+  const cfg = loadConfig(CLEAN_ENV);
+  assert.equal(cfg.tasksFile, "/home/tester/vault/dude2-tasks.md");
+  assert.equal(cfg.projectsFile, "/home/tester/vault/ai-projects-dude2.md");
+});
+
 test("obsidianDir: env-overridable (DUDE2_OBSIDIAN_DIR), sane default — v1 agent needs it at module load", () => {
   // default must be set (v1 index.js path.join's it at import time; an
   // unset OBSIDIAN_DIR crashed every dude2 run on 2026-11-13)

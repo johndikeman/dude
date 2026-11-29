@@ -12,13 +12,13 @@ export function checklistHash(content) {
 export function watchSpecs(cfg) {
   return [
     {
-      key: "ai-tasks",
+      key: "dude2-tasks",
       file: cfg.tasksFile,
       entry: (content) => ({
         source: "file-watch",
         type: "prompt",
         context: `the task file ${cfg.tasksFile} changed and has been quiet for ${Math.round(cfg.fileQuietMs / 60000)} minutes. process its current tasks.\n\n${checklist(content)}`,
-        dedupeKey: `file-watch:ai-tasks:${checklistHash(content)}`,
+        dedupeKey: `file-watch:dude2-tasks:${checklistHash(content)}`,
       }),
     },
     {

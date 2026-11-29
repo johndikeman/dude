@@ -117,7 +117,9 @@ in
     presenceDir = pathOption "${cfg.configDirectory}/api/presence" "presence note drops.";
     logIndexDb = pathOption "${cfg.logDir}/index.db" "unified log index.";
     exportDir = pathOption "${cfg.logDir}/export" "local log export fallback.";
-    tasksFile = pathOption "${cfg.obsidianDir}/ai-tasks.md" "task index watched by the dispatcher.";
+    # v1 keeps ai-tasks.md; dude2 gets its own index so the two runtimes
+    # never process the same checklist (john 2026-11-29).
+    tasksFile = pathOption "${cfg.obsidianDir}/${if name == "dude" then "ai-tasks.md" else "${name}-tasks.md"}" "task index watched by the dispatcher.";
     projectsFile = pathOption "${cfg.obsidianDir}/ai-projects-${name}.md" "per-implementation engineering project index.";
     discordTokenRef = lib.mkOption { type = lib.types.str; default = "op://AI/dude 2 discord token/password"; };
     notifyChannelId = lib.mkOption { type = lib.types.str; default = ""; description = "fallback channel for typing and replies from non-discord runs."; };
