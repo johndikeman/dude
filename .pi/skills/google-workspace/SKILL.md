@@ -132,3 +132,17 @@ if auth ever dies, redo the login + export.
 - `Access blocked` during consent — john's account isn't a test user on the oauth app
 - scope picker shows too many scopes / fails — unverified apps cap at ~25 scopes; pick
   individual services (`-s drive,docs,gmail`) rather than the `recommended` preset
+
+## oauth rotation gotcha (2026-11-29)
+
+if google starts returning `invalid_client` on refresh: a stale `client_secret`
+was used. sources of client_secret, in the order gws consults them:
+1. `~/.config/gws/client_secret.json` — **should not exist** (kept secrets out of
+   home dir per design). a leftover one from older setups silently wins and can
+   hold a rotated-away secret. delete it if you find one.
+2. the credentials json (env var / local file / 1p "gws credentials" item).
+
+`gwsx.sh` now self-heals case 2: when it loads credentials from the 1p item, it
+cross-checks the secret against the "gws oauth client secret" item and patches
+in the fresh one if they differ (same client_id). note the 1p "gws credentials"
+item itself can still hold a stale secret — update it after rotating.

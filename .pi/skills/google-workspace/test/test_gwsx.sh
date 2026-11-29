@@ -126,6 +126,77 @@ out="$(GWS_BIN="$TMP/mock-gws" bash "$GWSX" help)"
 assert_contains "help covers auth-login" "$out" "auth-login"
 assert_contains "help covers auth-export" "$out" "auth-export"
 
-echo
-echo "passed: $PASS, failed: $FAIL"
+# mock op that returns a mismatched (stale) client secret in the credentials item
+# but the NEW secret in the client item — simulates the 2026-11-29 rotation bug.
+cat > "$TMP/mock-op-rotated" <<'MOCK_END'
+#!/usr/bin/env bash
+if [[ "$1" == "read" ]]; then
+  if [[ "$2" == *"oauth client secret"* ]]; then
+    echo '{"installed":{"client_id":"cid-123","client_secret": "sec-NEW"}}'
+  else
+    echo '{"client_id":"cid-123","client_secret": "sec-OLD","refresh_token": "r-tok","type":"authorized_user"}'
+  fi
+fi
+MOCK_END
+chmod +x "$TMP/mock-op-rotated"
+chmod +x "$TMP/mock-op-rotated"
+
+cat > "$TMP/mock-gws-cat" <<'MOCK_END'
+#!/usr/bin/env bash
+cat "$GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE"
+MOCK_END
+chmod +x "$TMP/mock-gws-cat"
+chmod +x "$TMP/mock-gws-cat"
+
+# 12. stale client_secret in 1p credentials item gets patched from client item
+out="$(GWS_BIN="$TMP/mock-gws" GWS_CREDENTIALS_FILE="$TMP/none.json" GWS_OP="$TMP/mock-op-rotated" bash "$GWSX" drive files list 2>&1)"
+assert_contains "rotation patch notice printed" "$out" "patched stale client_secret"
+cred_out="$(GWS_BIN="$TMP/mock-gws-cat" GWS_CREDENTIALS_FILE="$TMP/none.json" GWS_OP="$TMP/mock-op-rotated" bash "$GWSX" drive files list 2>/dev/null)"
+assert_contains "patched credentials carry new secret" "$cred_out" '"client_secret": "sec-NEW"'
+assert_contains "patched credentials keep refresh token" "$cred_out" '"refresh_token": "r-tok"'
+
+# 13. matching secrets → no rewrite, no notice
+cat > "$TMP/mock-op-fresh" <<'MOCK_END'
+#!/usr/bin/env bash
+if [[ "$1" == "read" ]]; then
+  if [[ "$2" == *"oauth client secret"* ]]; then
+    echo '{"installed":{"client_id":"cid-123","client_secret":"sec-SAME"}}'
+  else
+    echo '{"client_id":"cid-123","client_secret":"sec-SAME","refresh_token": "r-tok","type":"authorized_user"}'
+  fi
+fi
+MOCK_END
+chmod +x "$TMP/mock-op-fresh"
+out="$(GWS_BIN="$TMP/mock-gws" GWS_CREDENTIALS_FILE="$TMP/none.json" GWS_OP="$TMP/mock-op-fresh" bash "$GWSX" drive files list 2>&1)"
+if [[ "$out" == *"patched stale client_secret"* ]]; then FAIL=$((FAIL+1)); echo "FAIL: fresh credentials should not be patched"; else PASS=$((PASS+1)); fi
+
+# 14. different client_id in client item → no patch (mismatch guard)
+cat > "$TMP/mock-op-othercid" <<'MOCK_END'
+#!/usr/bin/env bash
+if [[ "$1" == "read" ]]; then
+  if [[ "$2" == *"oauth client secret"* ]]; then
+    echo '{"installed":{"client_id":"cid-OTHER","client_secret": "sec-NEW"}}'
+  else
+    echo '{"client_id":"cid-123","client_secret": "sec-OLD","refresh_token": "r-tok","type":"authorized_user"}'
+  fi
+fi
+MOCK_END
+chmod +x "$TMP/mock-op-othercid"
+cred_out="$(GWS_BIN="$TMP/mock-gws-cat" GWS_CREDENTIALS_FILE="$TMP/none.json" GWS_OP="$TMP/mock-op-othercid" bash "$GWSX" drive files list 2>/dev/null)"
+assert_contains "client_id mismatch keeps old secret" "$cred_out" '"client_secret": "sec-OLD"'
+if [[ "$cred_out" == *"sec-NEW"* ]]; then FAIL=$((FAIL+1)); echo "FAIL: wrong client secret leaked into creds on mismatch"; else PASS=$((PASS+1)); fi
+
+# 15. malformed client item → silently no-op
+cat > "$TMP/mock-op-badclient2" <<'MOCK_END'
+#!/usr/bin/env bash
+if [[ "$1" == "read" ]]; then
+  if [[ "$2" == *"oauth client secret"* ]]; then echo '{"foo":1}'; else echo '{"client_id":"cid-123","client_secret": "sec-OLD","refresh_token": "r-tok","type":"authorized_user"}'; fi
+fi
+MOCK_END
+chmod +x "$TMP/mock-op-badclient2"
+cred_out="$(GWS_BIN="$TMP/mock-gws-cat" GWS_CREDENTIALS_FILE="$TMP/none.json" GWS_OP="$TMP/mock-op-badclient2" bash "$GWSX" drive files list 2>/dev/null)"
+assert_contains "malformed client item leaves creds intact" "$cred_out" '"client_secret": "sec-OLD"'
+
+echo ""
+echo "gwsx tests: $PASS passed, $FAIL failed"
 [[ $FAIL -eq 0 ]]
