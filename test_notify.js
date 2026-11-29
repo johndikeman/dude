@@ -8,6 +8,8 @@ import {
   finishedMessage,
   resolveNotifyChannelId,
   sendNotify,
+  resolveRunTrigger,
+  shouldNotifyRun,
 } from "./src/notify.js";
 
 const results = [];
@@ -42,6 +44,26 @@ await Promise.all([
     assert.ok(!msg.includes("purpose:"));
   }),
 
+  test("resolveRunTrigger prefers the dude2 trigger text, falls back to purpose/scheduled", () => {
+    assert.strictEqual(
+      resolveRunTrigger({ env: { DUDE2_TRIGGER_TEXT: "dude2-tasks edit" }, purpose: "eng-orchestrator" }),
+      "dude2-tasks edit",
+    );
+    assert.strictEqual(
+      resolveRunTrigger({ env: {}, purpose: "prediction-markets" }),
+      "purpose prediction-markets",
+    );
+    assert.strictEqual(resolveRunTrigger({ env: {} }), "scheduled run");
+    // blank env text is not a trigger
+    assert.strictEqual(resolveRunTrigger({ env: { DUDE2_TRIGGER_TEXT: "  " } }), "scheduled run");
+  }),
+
+  test("shouldNotifyRun is false only for explicit off", () => {
+    assert.strictEqual(shouldNotifyRun({ env: {} }), true);
+    assert.strictEqual(shouldNotifyRun({ env: { DUDE2_NOTIFY: "on" } }), true);
+    assert.strictEqual(shouldNotifyRun({ env: { DUDE2_NOTIFY: "off" } }), false);
+  }),
+
   test("finishedMessage ok outcome with summary", () => {
     const msg = finishedMessage({
       outcome: "ok",
@@ -49,6 +71,11 @@ await Promise.all([
     });
     assert.ok(msg.startsWith("✅ dude run finished"));
     assert.ok(msg.includes("shipped the thing"));
+  }),
+
+  test("finishedMessage names the trigger that caused the run", () => {
+    const msg = finishedMessage({ outcome: "ok", trigger: "ai-projects edit" });
+    assert.ok(msg.startsWith("✅ dude run finished (ai-projects edit)"));
   }),
 
   test("finishedMessage failed outcome includes truncated error", () => {

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS queue (
   run_id TEXT,
   dedupe_key TEXT,
   channel_id TEXT,
+  trigger_text TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL,
   claimed_at TEXT,
@@ -59,6 +60,10 @@ export function normalizeInput(input) {
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
       .join("\n") || null;
   }
+  const trigger = input.trigger ?? null;
+  if (trigger != null && typeof trigger !== "string") {
+    throw new Error("queue input trigger must be a string when provided");
+  }
   return {
     source: input.source,
     type,
@@ -66,6 +71,7 @@ export function normalizeInput(input) {
     runId: input.runId ?? null,
     dedupeKey: input.dedupeKey ?? null,
     channelId: input.channelId ?? null,
+    trigger: trigger ? trigger.trim() || null : null,
   };
 }
 
@@ -73,6 +79,12 @@ export function normalizeInput(input) {
 export function openQueue(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
+  // migrate pre-trigger databases in place (CREATE TABLE IF NOT EXISTS does
+  // not add columns to an existing table)
+  const cols = db.prepare("PRAGMA table_info(queue)").all().map((c) => c.name);
+  if (!cols.includes("trigger_text")) {
+    db.exec("ALTER TABLE queue ADD COLUMN trigger_text TEXT");
+  }
   return db;
 }
 
@@ -89,7 +101,7 @@ export function enqueue(db, input) {
     if (existing) return { id: existing.id, deduped: true };
   }
   const stmt = db.prepare(
-    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const res = stmt.run(
     e.source,
@@ -98,6 +110,7 @@ export function enqueue(db, input) {
     e.runId,
     e.dedupeKey,
     e.channelId,
+    e.trigger,
     new Date().toISOString(),
   );
   return { id: Number(res.lastInsertRowid), deduped: false };
@@ -156,6 +169,7 @@ function shape(row) {
     runId: row.run_id,
     dedupeKey: row.dedupe_key,
     channelId: row.channel_id,
+    trigger: row.trigger_text,
     status: row.status,
     createdAt: row.created_at,
   };

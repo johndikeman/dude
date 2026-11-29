@@ -108,6 +108,7 @@ export function ingestFileDrop(db, filePath) {
     source: "file-drop",
     type: raw.purpose ? "purpose" : "prompt",
     channelId: raw.channelId ?? null,
+    trigger: raw.trigger ?? "called by another agent",
     context: raw.purpose && !/^purpose:\s*\S+/m.test(raw.context ?? "")
       ? `purpose: ${raw.purpose}\n${raw.context ?? ""}`
       : (raw.context ?? JSON.stringify(raw)),
@@ -353,6 +354,7 @@ if (isMain) {
     const context = contextAt === -1 ? "" : process.argv[contextAt + 1];
     const result = enqueue(db, {
       source: "schedule", type: "purpose",
+      trigger: "scheduled cron",
       context: `purpose: ${purpose}\n${context ?? ""}`,
       dedupeKey: `schedule:${purpose}:${new Date().toISOString()}`,
     });

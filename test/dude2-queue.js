@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { DatabaseSync } from "node:sqlite";
 import { openQueue, normalizeInput, enqueue, peekNext, claimNext, complete, fail, requeue, dedupeKeyFor } from "./../src/dude2/queue.js";
 
 function tmpDb() {
@@ -19,6 +20,30 @@ test("normalizeInput: valid sources/types; object context renders as key: value 
   assert.equal(e.type, "prompt");
   assert.equal(e.context, "a: 1\nb: two");
   assert.equal(normalizeInput({ source: "api", type: "callback", context: "x" }).type, "callback");
+});
+
+test("normalizeInput: trigger text roundtrips; non-string trigger is rejected", () => {
+  const e = normalizeInput({ source: "file-watch", trigger: "  ai-projects edit  " });
+  assert.equal(e.trigger, "ai-projects edit");
+  assert.equal(normalizeInput({ source: "discord" }).trigger, null);
+  assert.throws(() => normalizeInput({ source: "api", trigger: 7 }), /trigger must be a string/);
+});
+
+test("enqueue + peekNext carry trigger text", () => {
+  const db = tmpDb();
+  enqueue(db, { source: "file-watch", context: "x", trigger: "dude2-tasks edit" });
+  assert.equal(peekNext(db).trigger, "dude2-tasks edit");
+});
+
+test("openQueue migrates a pre-trigger database in place", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-q-"));
+  const file = path.join(dir, "queue.db");
+  const old = new DatabaseSync(file);
+  old.exec("CREATE TABLE queue (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, type TEXT NOT NULL, context TEXT, run_id TEXT, dedupe_key TEXT, channel_id TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL, claimed_at TEXT, completed_at TEXT, result TEXT)");
+  old.close();
+  const db = openQueue(file);
+  const cols = db.prepare("PRAGMA table_info(queue)").all().map((c) => c.name);
+  assert.ok(cols.includes("trigger_text"));
 });
 
 test("normalizeInput throws on invalid source/type", () => {
