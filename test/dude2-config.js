@@ -50,6 +50,15 @@ test("runtime knobs: concurrency cap default 3, env override; runtime cap", () =
   assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_MAX_RUNTIME_MS: "0" }).maxRuntimeMs, 0);
 });
 
+test("primary model default is moonshotai/kimi-k3.1-pro, env-overridable", () => {
+  assert.equal(loadConfig(CLEAN_ENV).model, "moonshotai/kimi-k3.1-pro");
+  assert.equal(loadConfig(CLEAN_ENV).modelProvider, "openrouter");
+  assert.equal(
+    loadConfig({ ...CLEAN_ENV, DUDE2_MODEL: "z-ai/glm-5.3" }).model,
+    "z-ai/glm-5.3"
+  );
+});
+
 test("assertIsolation throws when dude2 paths collide with v1 paths", () => {
   const env = { ...CLEAN_ENV, DUDE2_CONFIG_DIR: "/home/tester/.config/dude" };
   const cfg = loadConfig(env);

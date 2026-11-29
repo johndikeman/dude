@@ -52,7 +52,7 @@ export function loadConfig(env = process.env) {
     logDir: env.DUDE2_LOG_DIR || under("logs"),
     discordSessionMap: env.DUDE2_DISCORD_SESSION_MAP || under("discord-message-sessions.json"),
     // agent runtime knobs
-    model: env.DUDE2_MODEL || "z-ai/glm-5.3",
+    model: env.DUDE2_MODEL || "moonshotai/kimi-k3.1-pro",
     modelProvider: env.DUDE2_MODEL_PROVIDER || "openrouter",
     fallbackModel: env.DUDE2_FALLBACK_MODEL || "openrouter/free",
     fallbackModelProvider: env.DUDE2_FALLBACK_MODEL_PROVIDER || "openrouter",
@@ -63,7 +63,7 @@ export function loadConfig(env = process.env) {
     // the v1 agent binary dude2-run delegates to (reuses the battle-tested
     // hardening verbatim; injectable for e2e tests)
     runImpl: env.DUDE2_RUN_IMPL || null,
-    // compaction (phase 3): tuned for glm-5.3's window by default; the
+    // compaction (phase 3): tuned for the primary model's window by default; the
     // run writes these into the workspace .pi/settings.json pi reads
     compactionEnabled: env.DUDE2_COMPACTION_ENABLED !== "0",
     compactionReserveTokens: positiveInt(env.DUDE2_COMPACTION_RESERVE_TOKENS, 24_000),
