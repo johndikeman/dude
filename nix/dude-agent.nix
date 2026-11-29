@@ -141,7 +141,10 @@ in
       });
     };
     obsidianSync = {
-      enable = lib.mkOption { type = lib.types.bool; default = true; };
+      # default off: when both implementations run side by side, v1's module
+      # owns the obsidian-sync service; enabling both would collide on the
+      # same unit name. flip it on if this instance becomes primary.
+      enable = lib.mkOption { type = lib.types.bool; default = false; };
       vaultPath = pathOption cfg.obsidianDir "main vault path.";
       runtimeMaxSec = lib.mkOption { type = lib.types.str; default = "30m"; };
       extraVaults = lib.mkOption {
@@ -153,6 +156,14 @@ in
     };
     gitUserName = lib.mkOption { type = lib.types.str; default = "dudeagent"; };
     gitUserEmail = lib.mkOption { type = lib.types.str; default = "dude@johnf.art"; };
+    # compat: the pre-parameterized dude2 module had a wait-timer bridge that
+    # is replaced by the dispatcher's own file watcher. dotfiles home.nix
+    # still sets waitTimer.enable = false; accepted here as a no-op so the
+    # config evaluates across both module revisions (see task-dude2-refresh).
+    waitTimer = {
+      enable = lib.mkOption { type = lib.types.bool; default = false; description = "compat no-op: superseded by the dispatcher file watcher."; };
+      interval = lib.mkOption { type = lib.types.str; default = "*:0/15"; };
+    };
   };
 
   config = lib.mkIf cfg.enable (lib.mkMerge [
