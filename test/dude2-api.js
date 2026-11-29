@@ -61,6 +61,8 @@ test("spawn_run drops a queue.d file the dispatcher ingests (purpose vs prompt)"
   const p2 = fileSpawnRun(dir, { context: "just a prompt" });
   assert.equal(p2.type, "prompt");
   assert.deepEqual(JSON.parse(fs.readFileSync(p2.file, "utf8")), { context: "just a prompt" });
+  const inherited = fileSpawnRun(dir, { purpose: "eng-orchestrator", context: "stage=test" }, fs, { DUDE2_DISCORD_CHANNEL_ID: "thread-1" });
+  assert.equal(JSON.parse(fs.readFileSync(inherited.file, "utf8")).channelId, "thread-1");
 });
 
 test("discord_presence writes a presence note file", (t) => {

@@ -48,12 +48,25 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     // dude2 markers the run can see for its own bookkeeping
     DUDE2_RUN_ID: entry.runId,
     DUDE2_QUEUE_ID: String(entry.id),
+    DUDE2_DISCORD_CHANNEL_ID: entry.channelId || "",
     DUDE2_CONFIG_DIR: cfg.configDir,
     DUDE2_SESSION_DIR: cfg.sessionDir,
+    DUDE2_OBSIDIAN_DIR: cfg.obsidianDir,
+    DUDE2_LOG_DIR: cfg.logDir,
+    DUDE2_QUEUE_DB: cfg.queueDb,
+    DUDE2_AGENTS_STATE_FILE: cfg.agentsStateFile,
+    DUDE2_DISCORD_SESSION_MAP: cfg.discordSessionMap,
+    DUDE2_WATCH_STATE_FILE: cfg.watchStateFile,
+    DUDE2_LAST_RUN_FILE: cfg.lastRunFile,
+    DUDE2_REPLIES_DIR: cfg.repliesDir,
+    DUDE2_QUEUE_DROP_DIR: cfg.queueDropDir,
+    DUDE2_PRESENCE_DIR: cfg.presenceDir,
+    DUDE2_LOG_INDEX_DB: cfg.logIndexDb,
+    DUDE2_TASKS_FILE: cfg.tasksFile,
+    DUDE2_PROJECTS_FILE: cfg.projectsFile,
+    DUDE_PROJECTS_FILE: cfg.projectsFile,
   };
-  // last-run file must also be per-config-dir (v1 default is $DUDE_CONFIG_DIR
-  // so this is already implied, but pin it explicitly for clarity)
-  env.DUDE_LAST_RUN_FILE = path.join(cfg.configDir, "last-run.json");
+  env.DUDE_LAST_RUN_FILE = cfg.lastRunFile;
 
   return { cmd: process.execPath, args: [impl, ...args], env, runSessionDir, purpose };
 }
@@ -78,5 +91,5 @@ export function defaultV1AgentPath() {
  * child exit directly, so this is only a helper for tests/inspection.
  */
 export function resultFilePath(cfg, runId) {
-  return path.join(cfg.configDir, "last-run.json");
+  return cfg.lastRunFile ?? path.join(cfg.configDir, "last-run.json");
 }

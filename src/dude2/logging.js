@@ -58,7 +58,7 @@ export function localIso(d = new Date()) {
 
 /** open (creating if needed) the log index db at cfg.logDir/index.db. */
 export function openLogIndex(cfg, dbPath = null) {
-  const file = dbPath ?? path.join(cfg.logDir, "index.db");
+  const file = dbPath ?? cfg.logIndexDb ?? path.join(cfg.logDir, "index.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);

@@ -37,18 +37,18 @@ import { execFile } from "child_process";
 // ---------------------------------------------------------------- pure API
 
 /** where the outbound-reply contract lives (dispatcher reapReplies). */
-export function repliesDir(cfgDir) {
-  return path.join(cfgDir, "replies");
+export function repliesDir(cfgDir, env = process.env) {
+  return env.DUDE2_REPLIES_DIR || path.join(cfgDir, "replies");
 }
 
 /** where file-drop spawn requests live (dispatcher pollDrops). */
-export function queueDropDir(cfgDir) {
-  return path.join(cfgDir, "queue.d");
+export function queueDropDir(cfgDir, env = process.env) {
+  return env.DUDE2_QUEUE_DROP_DIR || path.join(cfgDir, "queue.d");
 }
 
 /** where run presence notes live (dispatcher reapPresence). */
-export function presenceDir(cfgDir) {
-  return path.join(cfgDir, "api", "presence");
+export function presenceDir(cfgDir, env = process.env) {
+  return env.DUDE2_PRESENCE_DIR || path.join(cfgDir, "api", "presence");
 }
 
 /**
@@ -82,10 +82,11 @@ export function fileDiscordSend(cfgDir, payload, fsMod = fs) {
  * "prompt" otherwise). fs-injectable; returns the queue-entry shape it
  * will normalize to.
  */
-export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = fs) {
-  const dir = queueDropDir(cfgDir);
+export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = fs, env = process.env) {
+  const dir = queueDropDir(cfgDir, env);
   fsMod.mkdirSync(dir, { recursive: true });
-  const drop = purpose ? { purpose, context } : { context };
+  const channelId = env.DUDE2_DISCORD_CHANNEL_ID || null;
+  const drop = { ...(purpose ? { purpose } : {}), context, ...(channelId ? { channelId } : {}) };
   const file = path.join(dir, `spawn-${Date.now()}-${Math.floor(Math.random() * 1e6)}.json`);
   fsMod.writeFileSync(file, JSON.stringify(drop));
   return { file, type: purpose ? "purpose" : "prompt", context };

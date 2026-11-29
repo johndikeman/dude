@@ -115,25 +115,23 @@ test("missing index files don't throw; they're reported not-updated", () => {
   );
 });
 
-test("eng-orchestrator purpose loads with its skill wired in", () => {
+test("eng-orchestrator purpose injects a separate mandatory skill per stage", () => {
   const cfg = purpose.default ?? purpose;
   assert.ok(cfg.prompt.length > 100);
   assert.ok(cfg.prompt.includes("eng-orchestrator"));
-  assert.deepEqual(cfg.skillPaths, ["engineering-task"]);
   assert.equal(cfg.trimBasePrompt, true);
-  assert.ok(
-    fs.existsSync(".pi/skills/engineering-task/SKILL.md"),
-    "engineering-task skill dir must exist",
-  );
-  const skill = fs.readFileSync(".pi/skills/engineering-task/SKILL.md", "utf8");
   for (const stage of ["gather", "testing-design", "implement", "test"]) {
-    assert.ok(skill.includes(stage), `skill must cover stage: ${stage}`);
+    const selected = cfg.skillPaths(`project=x stage=${stage}`);
+    assert.deepEqual(selected, [`engineering-${stage}`]);
+    const file = `.pi/skills/${selected[0]}/SKILL.md`;
+    const skill = fs.readFileSync(file, "utf8");
+    assert.ok(skill.includes(stage), `${file} must cover its own stage`);
+    if (stage !== "testing-design") assert.ok(skill.includes("spawn_run"));
   }
-  assert.ok(skill.includes("sign-off"), "test plan must require john sign-off");
-  // the only ai-tasks mentions must be prohibitions, not instructions
-  const aiTasksLines = skill.split("\n").filter((l) => l.includes("ai-tasks"));
-  assert.ok(aiTasksLines.length > 0 && aiTasksLines.every((l) => /never|don't|not touch/i.test(l)),
-    "skill may only reference ai-tasks to forbid touching it");
+  assert.deepEqual(cfg.skillPaths("supervisor"), ["dude2-orchestrator"]);
+  const testing = fs.readFileSync(".pi/skills/engineering-testing-design/SKILL.md", "utf8");
+  assert.ok(testing.includes("sign-off"), "test plan must require john sign-off");
+  assert.ok(cfg.prompt.includes("never touch ai-tasks.md"));
 });
 
 console.log("ai-projects tests passed");

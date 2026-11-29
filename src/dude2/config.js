@@ -26,6 +26,14 @@ export const PATH_SPECS = {
   agentsStateFile: { envVar: "DUDE2_AGENTS_STATE_FILE" },
   logDir: { envVar: "DUDE2_LOG_DIR" },
   discordSessionMap: { envVar: "DUDE2_DISCORD_SESSION_MAP" },
+  watchStateFile: { envVar: "DUDE2_WATCH_STATE_FILE" },
+  lastRunFile: { envVar: "DUDE2_LAST_RUN_FILE" },
+  repliesDir: { envVar: "DUDE2_REPLIES_DIR" },
+  queueDropDir: { envVar: "DUDE2_QUEUE_DROP_DIR" },
+  presenceDir: { envVar: "DUDE2_PRESENCE_DIR" },
+  logIndexDb: { envVar: "DUDE2_LOG_INDEX_DB" },
+  tasksFile: { envVar: "DUDE2_TASKS_FILE" },
+  projectsFile: { envVar: "DUDE2_PROJECTS_FILE" },
 };
 
 /** default config dir for a given HOME (deliberately distinct from v1) */
@@ -51,6 +59,14 @@ export function loadConfig(env = process.env) {
     agentsStateFile: env.DUDE2_AGENTS_STATE_FILE || under("agents-state.json"),
     logDir: env.DUDE2_LOG_DIR || under("logs"),
     discordSessionMap: env.DUDE2_DISCORD_SESSION_MAP || under("discord-message-sessions.json"),
+    watchStateFile: env.DUDE2_WATCH_STATE_FILE || under("watch-state.json"),
+    lastRunFile: env.DUDE2_LAST_RUN_FILE || under("last-run.json"),
+    repliesDir: env.DUDE2_REPLIES_DIR || under("replies"),
+    queueDropDir: env.DUDE2_QUEUE_DROP_DIR || under("queue.d"),
+    presenceDir: env.DUDE2_PRESENCE_DIR || under("api", "presence"),
+    logIndexDb: env.DUDE2_LOG_INDEX_DB || null,
+    tasksFile: env.DUDE2_TASKS_FILE || null,
+    projectsFile: env.DUDE2_PROJECTS_FILE || null,
     // agent runtime knobs
     model: env.DUDE2_MODEL || "moonshotai/kimi-k3.1-pro",
     modelProvider: env.DUDE2_MODEL_PROVIDER || "openrouter",
@@ -59,7 +75,11 @@ export function loadConfig(env = process.env) {
     maxConcurrentRuns: positiveInt(env.DUDE2_MAX_CONCURRENT_RUNS, 3),
     maxRuntimeMs: nonNegativeInt(env.DUDE2_MAX_RUNTIME_MS, 4 * 60 * 60 * 1000),
     discordToken: env.DUDE2_DISCORD_TOKEN || null,
+    notifyChannelId: env.DUDE2_NOTIFY_CHANNEL_ID || env.DUDE_NOTIFY_CHANNEL_ID || null,
     pollIntervalMs: positiveInt(env.DUDE2_POLL_INTERVAL_MS, 2000),
+    fileWatchEnabled: env.DUDE2_FILE_WATCH_ENABLED !== "0",
+    fileWatchPollMs: positiveInt(env.DUDE2_FILE_WATCH_POLL_MS, 5000),
+    fileQuietMs: nonNegativeInt(env.DUDE2_FILE_QUIET_MS, 7 * 60 * 1000),
     // the v1 agent binary dude2-run delegates to (reuses the battle-tested
     // hardening verbatim; injectable for e2e tests)
     runImpl: env.DUDE2_RUN_IMPL || null,
@@ -77,6 +97,9 @@ export function loadConfig(env = process.env) {
   // defaults that derive from configDir
   if (!env.DUDE2_WORKSPACE) cfg.workspace = path.join(configDir, "workspace");
   if (!cfg.exportDir) cfg.exportDir = path.join(cfg.logDir, "export");
+  if (!cfg.logIndexDb) cfg.logIndexDb = path.join(cfg.logDir, "index.db");
+  if (!cfg.tasksFile) cfg.tasksFile = path.join(cfg.obsidianDir, "ai-tasks.md");
+  if (!cfg.projectsFile) cfg.projectsFile = path.join(cfg.obsidianDir, "ai-projects-dude2.md");
   return cfg;
 }
 
@@ -108,7 +131,11 @@ export function assertIsolation(cfg, env = process.env) {
       env.HOME ? path.join(env.HOME, ".config/dude/agents-state.json") : null,
     ].filter(Boolean),
   );
-  const mine = [cfg.configDir, cfg.workspace, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile];
+  const mine = [
+    cfg.configDir, cfg.workspace, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
+    cfg.watchStateFile, cfg.lastRunFile, cfg.repliesDir, cfg.queueDropDir,
+    cfg.presenceDir, cfg.logIndexDb,
+  ];
   for (const p of mine) {
     for (const v of v1Paths) {
       if (p === v || p.startsWith(v + path.sep) || v.startsWith(p + path.sep)) {

@@ -1,59 +1,35 @@
-/**
- * Purpose: eng-orchestrator — drives the staged engineering pipeline for
- * projects tracked in ~/vault/ai-projects.md.
- *
- * This is deliberately a MODEL-driven orchestrator (john's call, 2026-11-07):
- * more flexible and less brittle than a dumb dispatcher. Each invocation is
- * one run; the `--context` decides the mode:
- *
- *   no `stage=` in context  →  SUPERVISOR: read the project index, pick the
- *                              project(s) that need advancing, launch the
- *                              next stage run (detached, own systemd unit),
- *                              verify artifacts landed, escalate to john.
- *   `project=<name> stage=<stage>`  →  STAGE RUN: perform exactly that stage
- *                              per the engineering-task skill (gather,
- *                              testing-design, implement, test).
- *
- * state lives in the project doc itself (`## pipeline` status lines) so any
- * run — supervisor or stage — can resume after a crash.
- */
+/** staged engineering pipeline; each stage forcibly loads its own standing orders. */
+export const STAGE_SKILLS = {
+  gather: "engineering-gather",
+  "testing-design": "engineering-testing-design",
+  implement: "engineering-implement",
+  test: "engineering-test",
+};
+
+export function skillsForContext(context = "") {
+  const stage = context.match(/(?:^|\s)stage[:=]\s*(gather|testing-design|implement|test)(?:\s|$)/m)?.[1];
+  if (!stage) return ["dude2-orchestrator"];
+  return [STAGE_SKILLS[stage]];
+}
 
 export default {
-  description:
-    "staged engineering pipeline orchestrator: supervise ai-projects and dispatch gather/testing-design/implement/test stage runs",
-  prompt: `you are the eng-orchestrator purpose of the dude agent. you run the
-staged engineering pipeline defined in the engineering-task skill. read that
-skill (SKILL.md) fully before acting — it is your standing orders.
+  description: "autonomous staged engineering pipeline for ai-projects-dude2.md",
+  prompt: `you are running dude2's staged engineering pipeline. the mandatory
+stage-specific skill loaded into this session is your standing orders: read its
+SKILL.md before doing anything and follow its transition exactly.
 
-two modes, decided by the --context you were given:
+with no stage in context you are the supervisor: scan the dude2-only project
+index from DUDE2_PROJECTS_FILE (normally ~/vault/ai-projects-dude2.md), read
+linked project docs, and use spawn_run with purpose eng-orchestrator for each
+ready stage. include project, stage, absolute project-doc path, current
+pipeline line, and relevant objective/artifacts in that context. never do stage
+work yourself. stop projects awaiting john; never touch ai-tasks.md.
 
-1. SUPERVISOR (no \`stage=\` in context): scan ~/vault/ai-projects.md, pick
-   the project(s) whose next pipeline stage is due, and launch ONE stage run
-   per project by writing the dispatch to the pending-stage file:
-     echo '{"project": "<name>", "stage": "<next-stage>"}' > \\
-       ~/.config/dude/pending-stage.json
-   (NEVER hand-roll systemd-run commands yourself — the wait-runner tick
-   picks this file up and launches the stage through the same robust
-   detached-spawn path as every wait-fired run: env forwarding, current
-   build, lock handling. hand-rolled systemd-run broke stage runs twice:
-   stale build = "unknown purpose", and missing env = instant crash.
-   see the 2026-11-08 offgridusb-parallel incident.)
-   note the dispatch in the project doc's log, and post a one-line status
-   to discord. do NOT do stage work yourself in supervisor mode. if a
-   project needs john (sign-off, blocking question, 2x failed test loops,
-   scope creep, money/prod), say so on discord with a ping and STOP that
-   project — do not loop.
-
-2. STAGE RUN (\`project=<name> stage=<stage>\` in context): open that
-   project's doc, read the objective and current state, then execute
-   exactly that stage per the engineering-task skill. when the stage's
-   artifact is written, update the project doc's pipeline status line, and
-   if the stage blocks on john (PRD/test-plan sign-off), post the artifact
-   summary to discord and stop.
-
-never modify ~/vault/ai-tasks.md — projects are a separate mechanism. keep
-the ai-projects.md index tiny: checklist lines and pointers only; all
-history belongs in the project doc.`,
-  skillPaths: ["engineering-task"],
+with project + stage in context, perform only that stage. use the spawn_run
+handoff in the stage skill as soon as its artifact and pipeline update land so
+the flow continues without a supervisor tick. testing-design is the exception:
+it stops for john's explicit sign-off. two failed test loops also stop and
+escalate. checkpoint each completed sub-step in the project doc log.`,
+  skillPaths: skillsForContext,
   trimBasePrompt: true,
 };

@@ -18,8 +18,9 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
  *
  * exported for unit testing; the real gateway calls it from messageCreate.
  */
-export async function shouldIngest(clientUserId, message) {
+export async function shouldIngest(clientUserId, message, { trackedThread = false } = {}) {
   if (!message || message.author?.bot) return false;
+  if (trackedThread) return true;
   if (!message.guild) return true; // DMs always trigger
   // direct tag of this bot
   if (message.mentions?.has?.(clientUserId)) return true;
@@ -39,7 +40,7 @@ export async function shouldIngest(clientUserId, message) {
  * create a logged-in client that calls onMessage({channelId, content,
  * messageId}) for every relevant message. returns { client, close() }.
  */
-export async function createGateway(cfg, { onMessage } = {}) {
+export async function createGateway(cfg, { onMessage, isTrackedThread = () => false } = {}) {
   const client = new Client({
     intents: [
       GatewayIntentBits.Guilds,
@@ -52,14 +53,16 @@ export async function createGateway(cfg, { onMessage } = {}) {
 
   const messages = [];
   client.on("messageCreate", async (message) => {
-    if (!(await shouldIngest(client.user.id, message))) return;
-    const info = {
-      channelId: message.channel?.id ?? message.channelId,
-      content: message.content,
-      messageId: message.id,
-    };
-    messages.push(info);
-    onMessage?.(info);
+    try {
+      const sourceChannelId = message.channel?.id ?? message.channelId;
+      const trackedThread = Boolean(message.channel?.isThread?.() && (await isTrackedThread(sourceChannelId)));
+      if (!(await shouldIngest(client.user.id, message, { trackedThread }))) return;
+      const info = await messageToRunInfo(message);
+      messages.push(info);
+      await onMessage?.(info);
+    } catch {
+      // one malformed message must not kill the gateway
+    }
   });
 
   await client.login(cfg.discordToken);
@@ -72,6 +75,46 @@ export async function createGateway(cfg, { onMessage } = {}) {
       const channel = await client.channels.fetch(channelId);
       await channel.send(text);
     },
+    /** discord expires typing after ~10s; refresh until this run exits. */
+    startTyping: (channelId) => {
+      let stopped = false;
+      let channelPromise;
+      const type = async () => {
+        if (stopped) return;
+        try {
+          channelPromise ??= client.channels.fetch(channelId);
+          const channel = await channelPromise;
+          if (!stopped) await channel.sendTyping();
+        } catch {
+          channelPromise = null;
+        }
+      };
+      void type();
+      const timer = setInterval(type, 8000);
+      timer.unref?.();
+      return () => { stopped = true; clearInterval(timer); };
+    },
     close: () => client.destroy(),
   };
+}
+
+export async function messageToRunInfo(message) {
+  const sourceChannelId = message.channel?.id ?? message.channelId;
+  let channelId = sourceChannelId;
+  let threadId = message.channel?.isThread?.() ? sourceChannelId : null;
+  if (!threadId && message.guild && message.startThread) {
+    try {
+      const thread = await message.startThread({ name: threadName(message.content), reason: "isolated dude agent session" });
+      channelId = thread.id;
+      threadId = thread.id;
+    } catch {
+      // missing thread permission must not drop the prompt; fall back to the channel
+    }
+  }
+  return { channelId, parentChannelId: sourceChannelId, threadId, content: message.content, messageId: message.id };
+}
+
+export function threadName(content = "agent session") {
+  const clean = String(content).replace(/<@!?\d+>/g, "").replace(/\s+/g, " ").trim();
+  return `dude: ${(clean || "agent session").slice(0, 85)}`;
 }
