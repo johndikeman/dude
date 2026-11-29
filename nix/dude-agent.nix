@@ -1,7 +1,22 @@
-{ self }:
+# The module is parameterized by `name` so two implementations can run
+# side by side from separate flake inputs (v1 dude on main + dude2 on the
+# dude2 branch): each gets its own option path, state dirs, and unit
+# names, with zero shared mutable state. john 2026-11-29: keep dude2
+# separate from main and run both via the separate flake inputs.
+{ self, name ? "dude" }:
 { config, lib, pkgs, ... }:
 let
-  cfg = config.services.dude-agent;
+  cfg = config."services.${name}-agent";
+  # units this instance replaces and may stop on activation. v1's units
+  # for the dude instance, the dead dude2-wait placeholder for dude2.
+  # never stops the other implementation's units or the v1 meal-planner.
+  legacyUnits =
+    if name == "dude"
+    then [
+      "dude-agent-watch.service" "dude-agent.service" "dude-agent.timer"
+      "dude-wait.service" "dude-wait.timer"
+    ]
+    else [ "dude2-wait.service" "dude2-wait.timer" ];
   pkg = cfg.package;
   pathOption = default: description: lib.mkOption { type = lib.types.str; inherit default description; };
   stateDirs = [
@@ -84,7 +99,7 @@ let
     ++ map (vault: syncService vault.name vault.path) cfg.obsidianSync.extraVaults;
 in
 {
-  options.services.dude-agent = {
+  options."services.${name}-agent" = {
     enable = lib.mkEnableOption "dude dispatcher agent";
     package = lib.mkOption { type = lib.types.package; default = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
     configDirectory = pathOption "${config.home.homeDirectory}/.config/dude2" "primary agent config directory (kept for queue migration).";
@@ -103,7 +118,7 @@ in
     logIndexDb = pathOption "${cfg.logDir}/index.db" "unified log index.";
     exportDir = pathOption "${cfg.logDir}/export" "local log export fallback.";
     tasksFile = pathOption "${cfg.obsidianDir}/ai-tasks.md" "task index watched by the dispatcher.";
-    projectsFile = pathOption "${cfg.obsidianDir}/ai-projects-dude2.md" "dude2-only engineering project index.";
+    projectsFile = pathOption "${cfg.obsidianDir}/ai-projects-${name}.md" "per-implementation engineering project index.";
     discordTokenRef = lib.mkOption { type = lib.types.str; default = "op://AI/dude 2 discord token/password"; };
     notifyChannelId = lib.mkOption { type = lib.types.str; default = ""; description = "fallback channel for typing and replies from non-discord runs."; };
     openrouterApiKeyRef = lib.mkOption { type = lib.types.str; default = "op://AI/OpenRouter API Key - pi-ovhcloud-vps/credential"; };
@@ -149,11 +164,13 @@ in
       };
       # the dispatcher owns watch-state.json; legacy wait-state rebaselining
       # extensions must not create a second scheduler state tree.
-      home.file.".pi/agent/extensions/pi-langfuse-traces.ts".source =
+      # mkDefault: v1's module writes the same path from its own extensions
+      # package; with both modules imported the plain (higher priority) value wins.
+      home.file.".pi/agent/extensions/pi-langfuse-traces.ts".source = lib.mkDefault
         "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/pi-langfuse-traces.ts";
 
-      systemd.user.services.dude-dispatch = {
-        Unit = { Description = "dude multi-agent dispatcher"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };
+      systemd.user.services."${name}-dispatch" = {
+        Unit = { Description = "${name} multi-agent dispatcher"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };
         Service = {
           Type = "simple";
           WorkingDirectory = cfg.workingDirectory;
@@ -168,37 +185,39 @@ in
         Install.WantedBy = [ "default.target" ];
       };
 
-      home.activation.checkDudeServices = lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
+      # option name is parameterized so the v1 module's checkDudeServices
+      # never collides when both implementations are declared at once.
+      home.activation."check${name}Services" = lib.hm.dag.entryAfter [ "reloadSystemd" ] ''
         # removing unit files does not stop already-running legacy services.
-        for unit in dude-agent-watch.service dude-agent.service dude-agent.timer dude-wait.service dude-wait.timer dude2-dispatch.service dude2-wait.service dude2-wait.timer dude-agent-meal-planner.service dude-agent-meal-planner.timer; do
+        for unit in ${lib.concatStringsSep " " legacyUnits}; do
           /usr/bin/systemctl --user disable --now "$unit" 2>/dev/null || true
         done
         /usr/bin/systemctl --user daemon-reload || true
-        /usr/bin/systemctl --user reset-failed dude-dispatch.service || true
-        /usr/bin/systemctl --user restart --no-block dude-dispatch.service
+        /usr/bin/systemctl --user reset-failed "${name}-dispatch.service" || true
+        /usr/bin/systemctl --user restart --no-block "${name}-dispatch.service"
         for i in $(seq 1 30); do
-          /usr/bin/systemctl --user is-active --quiet dude-dispatch.service && exit 0
+          /usr/bin/systemctl --user is-active --quiet "${name}-dispatch.service" && exit 0
           sleep 5
         done
-        /usr/bin/systemctl --user status dude-dispatch.service --no-pager -l >&2 || true
+        /usr/bin/systemctl --user status "${name}-dispatch.service" --no-pager -l >&2 || true
         exit 1
       '';
     }
     (lib.mkIf (cfg.purposes != {}) {
-      systemd.user.services = lib.mapAttrs' (name: purpose: {
-        name = "dude-schedule-${name}";
+      systemd.user.services = lib.mapAttrs' (p: purpose: {
+        name = "${name}-schedule-${p}";
         value = {
-          Unit.Description = "enqueue dude purpose ${name}";
+          Unit.Description = "enqueue ${name} purpose ${p}";
           Service = {
             Type = "simple";
-            ExecStart = "${pkg}/bin/dude-dispatch --enqueue-purpose ${lib.strings.escapeShellArg name} --context ${lib.strings.escapeShellArg purpose.context}";
+            ExecStart = "${pkg}/bin/dude-dispatch --enqueue-purpose ${lib.strings.escapeShellArg p} --context ${lib.strings.escapeShellArg purpose.context}";
             Environment = commonEnvironment ++ [ "DUDE2_CONFIG_DIR=${cfg.configDirectory}" "DUDE2_QUEUE_DB=${cfg.queueDb}" "DUDE2_LOG_DIR=${cfg.logDir}" ];
           };
         };
       }) cfg.purposes;
-      systemd.user.timers = lib.mapAttrs' (name: purpose: {
-        name = "dude-schedule-${name}";
-        value = { Unit.Description = "schedule dude purpose ${name}"; Timer = { OnCalendar = purpose.interval; Persistent = true; }; Install.WantedBy = [ "timers.target" ]; };
+      systemd.user.timers = lib.mapAttrs' (p: purpose: {
+        name = "${name}-schedule-${p}";
+        value = { Unit.Description = "schedule ${name} purpose ${p}"; Timer = { OnCalendar = purpose.interval; Persistent = true; }; Install.WantedBy = [ "timers.target" ]; };
       }) cfg.purposes;
     })
     (lib.mkIf (syncServices != []) { systemd.user.services = builtins.listToAttrs syncServices; })
