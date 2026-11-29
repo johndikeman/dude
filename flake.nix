@@ -184,11 +184,15 @@
     in
     eachSystem
     // rec {
-      # dude2 is now the agent, not a sibling service. one dispatcher,
-      # one declarative state tree, and no legacy watch/wait units.
+      # parameterized module: both implementations run side by side from
+      # separate dotfiles flake inputs (john 2026-11-29: keep dude2 branch
+      # separate from main). dude-agent here is the dude2-branch default;
+      # dude2-agent re-exports the same spine under its own option path,
+      # state dirs, and unit names so it coexists with v1's dude-agent.
       homeManagerModules = rec {
-        dude-agent = import ./nix/dude-agent.nix { inherit self; };
-        default = dude-agent;
+        dude-agent = import ./nix/dude-agent.nix { inherit self; name = "dude"; };
+        dude2-agent = import ./nix/dude-agent.nix { inherit self; name = "dude2"; };
+        default = dude2-agent;
       };
     };
 }
