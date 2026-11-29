@@ -18,6 +18,10 @@ export const PATH_SPECS = {
   configDir: { envVar: "DUDE2_CONFIG_DIR" },
   workspace: { envVar: "DUDE2_WORKSPACE" },
   sessionDir: { envVar: "DUDE2_SESSION_DIR" },
+  // the v1 agent binary dude2-run delegates to reads OBSIDIAN_DIR at module
+  // load (tasks file paths) — it must be set or every run crashes instantly
+  // (v1 run crash, 2026-11-13: pings to dude 2 died with ERR_INVALID_ARG_TYPE)
+  obsidianDir: { envVar: "DUDE2_OBSIDIAN_DIR" },
   queueDb: { envVar: "DUDE2_QUEUE_DB" },
   agentsStateFile: { envVar: "DUDE2_AGENTS_STATE_FILE" },
   logDir: { envVar: "DUDE2_LOG_DIR" },
@@ -42,12 +46,13 @@ export function loadConfig(env = process.env) {
     configDir,
     workspace: env.DUDE2_WORKSPACE || path.join(env.HOME || "/tmp", "dude2-workspace"),
     sessionDir: env.DUDE2_SESSION_DIR || under("sessions"),
+    obsidianDir: env.DUDE2_OBSIDIAN_DIR || path.join(env.HOME || "/tmp", "vault"),
     queueDb: env.DUDE2_QUEUE_DB || under("queue.db"),
     agentsStateFile: env.DUDE2_AGENTS_STATE_FILE || under("agents-state.json"),
     logDir: env.DUDE2_LOG_DIR || under("logs"),
     discordSessionMap: env.DUDE2_DISCORD_SESSION_MAP || under("discord-message-sessions.json"),
     // agent runtime knobs
-    model: env.DUDE2_MODEL || "z-ai/glm-5.3",
+    model: env.DUDE2_MODEL || "moonshotai/kimi-k3.1-pro",
     modelProvider: env.DUDE2_MODEL_PROVIDER || "openrouter",
     fallbackModel: env.DUDE2_FALLBACK_MODEL || "openrouter/free",
     fallbackModelProvider: env.DUDE2_FALLBACK_MODEL_PROVIDER || "openrouter",
@@ -58,9 +63,20 @@ export function loadConfig(env = process.env) {
     // the v1 agent binary dude2-run delegates to (reuses the battle-tested
     // hardening verbatim; injectable for e2e tests)
     runImpl: env.DUDE2_RUN_IMPL || null,
+    // compaction (phase 3): tuned for the primary model's window by default; the
+    // run writes these into the workspace .pi/settings.json pi reads
+    compactionEnabled: env.DUDE2_COMPACTION_ENABLED !== "0",
+    compactionReserveTokens: positiveInt(env.DUDE2_COMPACTION_RESERVE_TOKENS, 24_000),
+    compactionKeepRecentTokens: positiveInt(env.DUDE2_COMPACTION_KEEP_RECENT_TOKENS, 32_000),
+    // log export (phase 4): supabase first, disk-local fallback
+    exportSupabaseUrl: env.DUDE2_EXPORT_SUPABASE_URL || null,
+    exportSupabaseKey: env.DUDE2_EXPORT_SUPABASE_KEY || null,
+    exportSupabaseTable: env.DUDE2_EXPORT_SUPABASE_TABLE || "langfuse_traces",
+    exportDir: env.DUDE2_EXPORT_DIR || null, // resolved from logDir below
   };
   // defaults that derive from configDir
   if (!env.DUDE2_WORKSPACE) cfg.workspace = path.join(configDir, "workspace");
+  if (!cfg.exportDir) cfg.exportDir = path.join(cfg.logDir, "export");
   return cfg;
 }
 

@@ -50,6 +50,15 @@ test("runtime knobs: concurrency cap default 3, env override; runtime cap", () =
   assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_MAX_RUNTIME_MS: "0" }).maxRuntimeMs, 0);
 });
 
+test("primary model default is moonshotai/kimi-k3.1-pro, env-overridable", () => {
+  assert.equal(loadConfig(CLEAN_ENV).model, "moonshotai/kimi-k3.1-pro");
+  assert.equal(loadConfig(CLEAN_ENV).modelProvider, "openrouter");
+  assert.equal(
+    loadConfig({ ...CLEAN_ENV, DUDE2_MODEL: "z-ai/glm-5.3" }).model,
+    "z-ai/glm-5.3"
+  );
+});
+
 test("assertIsolation throws when dude2 paths collide with v1 paths", () => {
   const env = { ...CLEAN_ENV, DUDE2_CONFIG_DIR: "/home/tester/.config/dude" };
   const cfg = loadConfig(env);
@@ -70,4 +79,13 @@ test("assertIsolation passes for the stock dude2 layout", () => {
 test("default config dir does not collide with v1 on this machine", () => {
   const cfg = loadConfig();
   assert.equal(assertIsolation(cfg), true);
+});
+
+test("obsidianDir: env-overridable (DUDE2_OBSIDIAN_DIR), sane default — v1 agent needs it at module load", () => {
+  // default must be set (v1 index.js path.join's it at import time; an
+  // unset OBSIDIAN_DIR crashed every dude2 run on 2026-11-13)
+  assert.equal(loadConfig(CLEAN_ENV).obsidianDir, "/home/tester/vault");
+  // env override wins (nix rule)
+  const cfg = loadConfig({ ...CLEAN_ENV, DUDE2_OBSIDIAN_DIR: "/x/vault" });
+  assert.equal(cfg.obsidianDir, "/x/vault");
 });
