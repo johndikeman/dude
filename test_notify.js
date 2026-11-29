@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   startedMessage,
   finishedMessage,
+  finalReplyMessage,
   resolveNotifyChannelId,
   sendNotify,
   resolveRunTrigger,
@@ -104,6 +105,33 @@ await Promise.all([
   test("finishedMessage loop-abort outcome", () => {
     const msg = finishedMessage({ outcome: "loop-abort" });
     assert.ok(msg.startsWith("🛑 dude run aborted"));
+  }),
+
+  test("finalReplyMessage relays the assistant text verbatim (no ping header)", () => {
+    const msg = finalReplyMessage({ outcome: "ok", summary: "done — opened PR #138" });
+    assert.strictEqual(msg, "done — opened PR #138");
+  }),
+
+  test("finalReplyMessage always surfaces errors even without a summary", () => {
+    const msg = finalReplyMessage({ outcome: "failed", err: "model quota exhausted" });
+    assert.ok(msg.includes("model quota exhausted"));
+    assert.ok(!msg.includes("dude run finished"));
+  }),
+
+  test("finalReplyMessage keeps summary after an error", () => {
+    const msg = finalReplyMessage({ outcome: "failed", err: "boom", summary: "partial work" });
+    assert.ok(msg.startsWith("❌ boom"));
+    assert.ok(msg.endsWith("partial work"));
+  }),
+
+  test("finalReplyMessage never vanishes silently on a clean empty run", () => {
+    const msg = finalReplyMessage({ outcome: "ok" });
+    assert.ok(msg.includes("without a final reply"));
+  }),
+
+  test("finalReplyMessage truncates to the discord cap", () => {
+    const msg = finalReplyMessage({ outcome: "ok", summary: "z".repeat(5000) });
+    assert.ok(msg.length <= 1900);
   }),
 
   test("resolveNotifyChannelId env var priority + cleanup (serialized)", () => {

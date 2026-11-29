@@ -80,6 +80,25 @@ export function finishedMessage({ outcome, trigger, summary, err, sessionFile })
 }
 
 /**
+ * text for the final reply of a silent (discord-triggered) run. unlike
+ * finishedMessage there is no start/finish header: the thread reply is the
+ * run's visible output. errors always come through, and a run that ends
+ * without any final text still gets a small notice instead of vanishing
+ * silently.
+ */
+export function finalReplyMessage({ outcome, summary, err }) {
+  const parts = [];
+  if (err) parts.push(`❌ ${String(err).slice(0, 600)}`);
+  if (summary && String(summary).trim()) parts.push(String(summary).trim());
+  if (parts.length === 0) {
+    if (outcome === "ok") return "⚠️ dude run ended without a final reply";
+    return "⚪ dude run ended without output";
+  }
+  const msg = parts.join("\n");
+  return msg.length > MAX_MESSAGE_LEN ? msg.slice(0, MAX_MESSAGE_LEN) : msg;
+}
+
+/**
  * resolve the channel id to notify: DUDE_NOTIFY_CHANNEL_ID env first,
  * falling back to the pi config's lastChannelId (the channel john last
  * talked to the bot in).

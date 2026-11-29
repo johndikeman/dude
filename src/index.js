@@ -39,6 +39,7 @@ import {
   sendNotify,
   startedMessage,
   finishedMessage,
+  finalReplyMessage,
   resolveRunTrigger,
   shouldNotifyRun,
 } from "./notify.js";
@@ -372,7 +373,26 @@ async function notifyRunStart({ trigger, purpose, context }) {
 }
 
 async function notifyRunFinish({ outcome, trigger, summary, err, sessionFile }) {
-  if (!shouldNotifyRun()) return;
+  if (!shouldNotifyRun()) {
+    // discord-triggered runs stay silent for start/finish pings, but the
+    // session's final reply (and any error) must still land in the thread.
+    // without this the trigger-aware silence fix ate the run's only output.
+    if (process.env.DUDE2_RUN_ID) {
+      try {
+        const text = finalReplyMessage({ outcome, summary, err });
+        if (text) {
+          fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
+            runId: process.env.DUDE2_RUN_ID,
+            text,
+            channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
+          });
+        }
+      } catch (e) {
+        log(`notify: final reply failed: ${e?.message || e}`);
+      }
+    }
+    return;
+  }
   try {
     if (process.env.DUDE2_RUN_ID) {
       fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {

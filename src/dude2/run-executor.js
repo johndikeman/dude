@@ -50,8 +50,8 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     DUDE2_RUN_ID: entry.runId,
     DUDE2_QUEUE_ID: String(entry.id),
     // what caused this run. v1's notify module uses TRIGGER_TEXT in its
-    // start/finish pings and suppresses them entirely for discord-triggered
-    // runs (the discord reply itself is the run's visible output).
+    // start/finish pings and suppresses the pings entirely for discord-
+    // triggered runs (the final reply is forwarded to the thread instead).
     DUDE2_TRIGGER_SOURCE: entry.source,
     DUDE2_TRIGGER_TEXT: trigger.text,
     DUDE2_NOTIFY: trigger.silent ? "off" : "on",
