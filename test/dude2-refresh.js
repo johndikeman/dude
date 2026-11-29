@@ -35,9 +35,14 @@ test("file watcher baselines, debounces rapid edits, and enqueues only after sev
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 1250 }), []);
   const fired = pollWatchFiles({ cfg, db, now: 1300 });
   assert.equal(fired.length, 1);
-  assert.equal(fired[0].key, "ai-tasks");
+  assert.equal(fired[0].key, "dude2-tasks");
   assert.equal(peekNext(db).type, "prompt");
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "same settled edit never refires");
+});
+
+test("task watcher uses dude2-tasks.md instead of v1's ai-tasks.md", (t) => {
+  const { cfg } = sandbox(t);
+  assert.match(cfg.tasksFile, /dude2-tasks\.md$/);
 });
 
 test("project watcher uses the dude2-only index and eng-orchestrator purpose", (t) => {
