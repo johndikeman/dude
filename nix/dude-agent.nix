@@ -193,10 +193,7 @@ in
       # declarative pi model overrides (see piModelsJson option)
     }
     (lib.mkIf (cfg.piModelsJson != null) {
-      home.file.".pi/agent/models.json" = {
-        text = builtins.toJSON cfg.piModelsJson;
-        mode = "0600";
-      };
+      home.file.".pi/agent/models.json".text = builtins.toJSON cfg.piModelsJson;
     })
     {
 
