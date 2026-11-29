@@ -47,7 +47,7 @@ import {
 } from "./registry.js";
 import { buildRunInvocation } from "./run-executor.js";
 import { startPresenceCycler } from "./presence.js";
-import { pollWatchFiles } from "./file-watcher.js";
+import { pollWatchFiles, rebaselineWatchFiles } from "./file-watcher.js";
 import {
   openLogIndex,
   appendEntry,
@@ -193,6 +193,10 @@ export function createDispatcher({
         complete(db, Number(queueId), `run ${runId} exited ${child.exitCode ?? "signal " + child.signalCode}`);
         recordRunEnd(config, logIndex, { runId, exitCode: child.exitCode ?? 1 });
         recordSessionRefFromDir(config, logIndex, runId);
+        if (config.fileWatchEnabled && child.exitCode === 0) {
+          const keys = rebaselineWatchFiles({ cfg: config });
+          if (keys.length) log("file-watch", `re-baselined ${keys.join(", ")} after clean run ${runId}`);
+        }
         typingByQueue[queueId]?.();
         delete typingByQueue[queueId];
         delete runsByQueue[queueId];
