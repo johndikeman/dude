@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS queue (
 CREATE INDEX IF NOT EXISTS idx_queue_status ON queue(status);
 `;
 
-const VALID_SOURCES = ["discord", "wait-runner", "file-drop", "api"];
+const VALID_SOURCES = ["discord", "wait-runner", "file-drop", "file-watch", "schedule", "api"];
 const VALID_TYPES = ["prompt", "purpose", "callback"];
 
 /**

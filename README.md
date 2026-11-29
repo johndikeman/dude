@@ -30,15 +30,16 @@ the agent runs periodically, checks in on tasks in an obsidian file, writes its 
 
 ## 🚀 what it exposes
 
-three services, deployable as one nix-managed unit:
+one nix-managed dispatcher plus continuous obsidian sync:
 
-| service | what it does | default cadence |
+| trigger | what it does | default cadence |
 |---|---|---|
-| **periodic triggers** | the agent wakes up and works on its task list | every 6 hours (configurable) |
-| **on-demand triggers** | ping the agent from discord whenever | whenever you want |
+| **vault changes** | polls task/project indexes, then runs after edits settle | 5s poll + 7min quiet period |
+| **on-demand triggers** | opens a discord thread and keeps typing active for the run | whenever you want |
+| **scheduled purposes** | enqueues specialized runs such as meal planning | per-purpose calendar |
 | **obsidian sync** | keeps the vault in sync via obsidian-headless | continuous |
 
-scheduled + wait-fired runs are no longer silent: they post a short start and finish message to discord (`src/notify.js`), so you can tell at a glance when a cycle ran and what it did.
+runs communicate through dispatcher-owned reply files, so every discord run and its children stay in one thread.
 
 ## 🧠 the self-improving loop
 
@@ -46,13 +47,13 @@ the short version: the agent reads a task index, follows links to full task docs
 
 it's not quite skynet. it's more like a very enthusiastic intern with root access.
 
-## 🤖 dude2 — the dispatcher era
+## 🤖 the dispatcher era
 
-v1 is one agent. **dude2 is a civilization of them.** same repo, `dude2` branch, running alongside v1 with zero shared state:
+the dude2 runtime is now **the dude implementation**, not a sibling branch or parallel service:
 
 ```
         ┌───────────────────────────────────────────────┐
-        │  dude2-dispatch (one long-running spine)      │
+        │  dude-dispatch (one long-running spine)       │
         │  queue · registry · discord presence · locks  │
         └──────┬──────────┬──────────┬──────────────────┘
                ▼          ▼          ▼
@@ -60,12 +61,12 @@ v1 is one agent. **dude2 is a civilization of them.** same repo, `dude2` branch,
            (discord)   (wait)      (api spawn)   (own sessions, own paths)
 ```
 
-- **agents run agents.** any run can spawn another run (`spawn_run`) with a full context handoff — the eng-orchestrator now launches personalized per-stage sub-agents and collects victory-condition callbacks.
-- **one generic input queue.** discord messages, wait-runner one-shots, file drops, and api calls all normalize into a sqlite queue; replies to a run's thread re-prompt *that same session*.
+- **agents run agents.** any run can spawn another run (`spawn_run`) with a full context handoff. mandatory per-stage skills carry the engineering flow forward automatically, stopping only for sign-off, completion, or escalation.
+- **one generic input queue.** discord threads, debounced file watches, schedules, file drops, and api calls normalize into sqlite; thread follow-ups re-prompt *that same session*.
 - **the dude2 api.** every run gets `discord_send` (rich messages, numbered multiple-choice — john loves those), `op_read` (1password), `session_query` (search past runs), `spawn_run`, and `discord_presence`.
 - **sourced logging.** every log entry says who wrote it (`dispatcher` / `pi-stdout` / `pi-session` / `agent`), lands in per-run jsonl + a sqlite index, exports langfuse-shaped to supabase, and is browsable/rateable in a tiny web viewer.
 - **elite e2e.** `nix run .#e2e` runs the mocked end-to-end UAT harness — real binaries, fake discord/1pass/model. few sharp tests > a pile of bash.
-- **compaction tuned for glm-5.3**, with custom instructions that preserve state machines and victory conditions across summaries.
+- **state-aware compaction**, with custom instructions that preserve state machines and victory conditions across summaries.
 
 the hardening that made v1 trustworthy (tool-loop breaker, empty-response retry, stall watchdog, crash guard, runtime caps) is reused verbatim by every dude2 run. we only got parallel *because* of it.
 

@@ -6,7 +6,7 @@
  *     description: string,
  *     prompt: string,          // purpose-specific system prompt, appended
  *                              // to the base dude prompt
- *     skillPaths?: string[],   // extra skill dirs pulled into the session
+ *     skillPaths?: string[] | ((context:string)=>string[]), // mandatory context-specific skills
  *     trimBasePrompt?: boolean // use the trimmed base prompt instead of the
  *                              // full ai-tasks-processing one (recommended:
  *                              // purpose runs shouldn't do task triage or
@@ -38,7 +38,7 @@ export function listPurposes(dir = PURPOSES_DIR) {
  * @returns {Promise<{name:string, description:string, prompt:string, skillPaths:string[], trimBasePrompt:boolean}|null>}
  *          null for the default (no --purpose flag) invocation
  */
-export async function loadPurpose(name, dir = PURPOSES_DIR) {
+export async function loadPurpose(name, dir = PURPOSES_DIR, context = "") {
   if (!name) return null;
   const file = path.join(dir, `${name}.js`);
   if (!fs.existsSync(file)) {
@@ -55,7 +55,9 @@ export async function loadPurpose(name, dir = PURPOSES_DIR) {
     name,
     description: cfg.description || "",
     prompt: cfg.prompt,
-    skillPaths: Array.isArray(cfg.skillPaths) ? cfg.skillPaths : [],
+    skillPaths: typeof cfg.skillPaths === "function"
+      ? cfg.skillPaths(context ?? "")
+      : (Array.isArray(cfg.skillPaths) ? cfg.skillPaths : []),
     trimBasePrompt: cfg.trimBasePrompt === true,
   };
 }

@@ -63,6 +63,7 @@ import {
 } from "./interrupted.js";
 import { writeRunResult } from "./run-result.js";
 import { createRequire } from "module";
+import { fileDiscordSend } from "./dude2/api-extension.js";
 
 const require = createRequire(import.meta.url);
 
@@ -119,7 +120,7 @@ const getPaths = () => {
     workingDir,
     configDir,
     piSessionDir,
-    tasksFile: path.join(obsidianDir, "ai-tasks.md"),
+    tasksFile: process.env.DUDE2_TASKS_FILE || path.join(obsidianDir, "ai-tasks.md"),
     tasksDir: path.join(obsidianDir, "tasks"),
     agentLogFile: path.join(obsidianDir, "agent-log.md"),
     logFile: path.join(configDir, "agent.log"),
@@ -340,6 +341,14 @@ client.on("messageCreate", async (message) => {
  */
 async function notifyRunStart({ trigger, purpose, context }) {
   try {
+    if (process.env.DUDE2_RUN_ID) {
+      fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
+        runId: process.env.DUDE2_RUN_ID,
+        text: startedMessage({ trigger, purpose, context }),
+        channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
+      });
+      return;
+    }
     // scheduled runs hold a persistent presence client (acquireScheduledPresence
     // has usually already run by the time the start ping fires) — reuse it so
     // pings don't spin up throwaway clients; falls back to the main service
@@ -357,6 +366,14 @@ async function notifyRunStart({ trigger, purpose, context }) {
 
 async function notifyRunFinish({ outcome, summary, err, sessionFile }) {
   try {
+    if (process.env.DUDE2_RUN_ID) {
+      fileDiscordSend(process.env.DUDE2_CONFIG_DIR, {
+        runId: process.env.DUDE2_RUN_ID,
+        text: finishedMessage({ outcome, summary, err, sessionFile }),
+        channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
+      });
+      return;
+    }
     const msg = await sendNotify({
       existingClient: getScheduledPresenceClient() || client,
       content: finishedMessage({ outcome, summary, err, sessionFile }),
@@ -482,7 +499,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
   // presence above would never apply — acquire a persistent presence client
   // (presence + typing indicator in the notify channel) for the whole run.
   // fire-and-forget: a discord hiccup must never delay the run.
-  if (!message) {
+  if (!message && !process.env.DUDE2_RUN_ID) {
     void acquireScheduledPresence({ log });
   }
 
@@ -555,7 +572,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
 
   let purpose = null;
   if (purposeName) {
-    purpose = await loadPurpose(purposeName);
+    purpose = await loadPurpose(purposeName, undefined, context);
     // skill paths may be bare names resolved against the packaged skills dir
     if (process.env.PI_SKILLS) {
       purpose.skillPaths = purpose.skillPaths.map((p) =>

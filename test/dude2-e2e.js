@@ -26,9 +26,13 @@ import { latestRunForChannel } from "./../src/dude2/queue.js";
 /** recording stub gateway: same surface the real gateway exposes. */
 function stubGateway() {
   return {
-    sent: [],
+    sent: [], typingStarted: [], typingStopped: 0,
     sendReply({ channelId, text, runId }) {
       this.sent.push({ channelId, text, runId });
+    },
+    startTyping(channelId) {
+      this.typingStarted.push(channelId);
+      return () => { this.typingStopped += 1; };
     },
   };
 }
@@ -120,9 +124,11 @@ test("e2e-1: discord message -> isolated run -> reply in-thread; v1 state untouc
     });
   });
 
-  // dispatcher bookkeeping: queue entry completes, registry marks done
-  complete(db, entry.id, "stub finished");
-  markExited(cfgWithImpl.agentsStateFile, spawned.runId, 0);
+  // dispatcher bookkeeping: queue entry completes, registry marks done,
+  // and whole-run typing stops only after process exit
+  assert.deepEqual(gateway.typingStarted, ["chan-1"]);
+  dispatcher.reapFinished();
+  assert.equal(gateway.typingStopped, 1);
   const state = readState(cfgWithImpl.agentsStateFile);
   const run = state.runs.find((r) => r.runId === spawned.runId);
   assert.equal(run.status, "done");
@@ -144,6 +150,14 @@ test("e2e-1: discord message -> isolated run -> reply in-thread; v1 state untouc
   // per-run session subdir exists under dude2's session dir
   assert.ok(fs.existsSync(path.join(cfg.sessionDir, spawned.runId)));
 });
+
+async function waitChild(child) {
+  if (child.exitCode !== null || child.signalCode) return;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("child did not exit")), 15000);
+    child.once("exit", () => { clearTimeout(timer); resolve(); });
+  });
+}
 
 function canSpawnAssertions(stateFile) {
   const running = readState(stateFile).runs.filter((r) => r.status === "running");
@@ -205,7 +219,7 @@ ${withChoices ? 'text += "\\n\\n1. yes\\n2. no\\n\\n(reply with the number)";' :
 fs.writeFileSync(path.join(repliesDir, runId + ".json"), JSON.stringify({ runId, text, channelId: "chan-api" }));
 ${withSpawn ? `const dropDir = path.join(cfgDir, "queue.d");
 fs.mkdirSync(dropDir, { recursive: true });
-fs.writeFileSync(path.join(dropDir, "spawn-" + runId + ".json"), JSON.stringify({ purpose: "eng-orchestrator", context: "purpose: eng-orchestrator\\nstage: implement (from run " + runId + ")" }));` : ""}
+fs.writeFileSync(path.join(dropDir, "spawn-" + runId + ".json"), JSON.stringify({ purpose: "eng-orchestrator", context: "stage: implement (from run " + runId + ")" }));` : ""}
 ${withPresence ? `const pDir = path.join(cfgDir, "api", "presence");
 fs.mkdirSync(pDir, { recursive: true });
 fs.writeFileSync(path.join(pDir, runId + ".json"), JSON.stringify({ runId, text: "wrangling stage runs" }));` : ""}
@@ -263,7 +277,7 @@ test("e2e-2: run uses the api (choices reply + presence + spawn_run); dispatcher
   assert.match(next.context, /stage: implement/);
   const sub = dispatcher.spawnRun({ ...next });
   assert.equal(sub.runId && typeof sub.runId, "string");
-  await new Promise((resolve) => sub.child.on("exit", resolve));
+  await waitChild(sub.child);
   dispatcher.reapFinished();
 
   // us2.1: a reply in a channel that maps to a live run re-prompts it —
@@ -271,7 +285,7 @@ test("e2e-2: run uses the api (choices reply + presence + spawn_run); dispatcher
   dispatcher.ingestDiscordMessage({ channelId: "chan-e2e2", content: "1", messageId: "m2" });
   const first = peekNext(db);
   const firstSpawn = dispatcher.spawnRun({ ...first });
-  await new Promise((resolve) => firstSpawn.child.on("exit", resolve));
+  await waitChild(firstSpawn.child);
   dispatcher.reapFinished();
   const followEnq = dispatcher.ingestDiscordMessage({ channelId: "chan-e2e2", content: "2", messageId: "m3" });
   assert.equal(followEnq.deduped, false);
@@ -291,7 +305,7 @@ test("e2e-3: unified sourced logging across three runs + sqlite index + viewer q
     dispatcher.ingestDiscordMessage({ channelId: "chan-l" + i, content, messageId: "lm" + i });
     const e = peekNext(db);
     const sp = dispatcher.spawnRun({ ...e });
-    await new Promise((resolve) => sp.child.on("exit", resolve));
+    await waitChild(sp.child);
     dispatcher.reapFinished();
   }
 

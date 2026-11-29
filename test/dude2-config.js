@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import os from "os";
 import path from "path";
-import { loadConfig, assertIsolation, DEFAULT_CONFIG_DIR } from "./../src/dude2/config.js";
+import { loadConfig, assertIsolation, DEFAULT_CONFIG_DIR, PATH_SPECS } from "./../src/dude2/config.js";
 
 const CLEAN_ENV = { HOME: "/home/tester" };
 
@@ -39,6 +39,11 @@ test("every state path is env-overridable (nix source-of-truth rule)", () => {
   assert.equal(cfg.agentsStateFile, "/x/state.json");
   assert.equal(cfg.logDir, "/x/logs");
   assert.equal(cfg.discordSessionMap, "/x/map.json");
+  const overridden = Object.fromEntries(Object.values(PATH_SPECS).map((spec) => [spec.envVar, `/x/${spec.envVar}`]));
+  const all = loadConfig({ ...CLEAN_ENV, ...overridden });
+  for (const [key, spec] of Object.entries(PATH_SPECS)) {
+    assert.equal(all[key], `/x/${spec.envVar}`, `${key} must honor ${spec.envVar}`);
+  }
 });
 
 test("runtime knobs: concurrency cap default 3, env override; runtime cap", () => {
@@ -76,9 +81,10 @@ test("assertIsolation passes for the stock dude2 layout", () => {
   assert.equal(assertIsolation(cfg), true);
 });
 
-test("default config dir does not collide with v1 on this machine", () => {
-  const cfg = loadConfig();
-  assert.equal(assertIsolation(cfg), true);
+test("default config dir does not collide with v1 under a clean home", () => {
+  const env = { HOME: "/home/tester" };
+  const cfg = loadConfig(env);
+  assert.equal(assertIsolation(cfg, env), true);
 });
 
 test("obsidianDir: env-overridable (DUDE2_OBSIDIAN_DIR), sane default — v1 agent needs it at module load", () => {

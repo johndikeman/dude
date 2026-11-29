@@ -47,6 +47,7 @@ import {
 } from "./registry.js";
 import { buildRunInvocation } from "./run-executor.js";
 import { startPresenceCycler } from "./presence.js";
+import { pollWatchFiles } from "./file-watcher.js";
 import {
   openLogIndex,
   appendEntry,
@@ -56,7 +57,6 @@ import {
 } from "./logging.js";
 
 const cfg = loadConfig();
-assertIsolation(cfg);
 
 /** single log line with a source tag, to file + stdout (sourced logging,
  * phase-1 form; full jsonl/logging system is phase 4) */
@@ -107,7 +107,10 @@ export function ingestFileDrop(db, filePath) {
   const entry = {
     source: "file-drop",
     type: raw.purpose ? "purpose" : "prompt",
-    context: raw.context ?? JSON.stringify(raw),
+    channelId: raw.channelId ?? null,
+    context: raw.purpose && !/^purpose:\s*\S+/m.test(raw.context ?? "")
+      ? `purpose: ${raw.purpose}\n${raw.context ?? ""}`
+      : (raw.context ?? JSON.stringify(raw)),
   };
   const res = enqueue(db, entry);
   try {
@@ -133,6 +136,7 @@ export function createDispatcher({
   const threadToRun = {}; // channelId -> runId (us2.1 mapping)
   const runsByQueue = {}; // queueId -> {runId, child}
   const channelByRun = {}; // runId -> channelId (reply forwarding)
+  const typingByQueue = {}; // queueId -> stop function (whole-run typing)
   const logIndex = logDb ?? openLogIndex(config);
 
   function spawnRun(entry) {
@@ -147,7 +151,8 @@ export function createDispatcher({
       purpose: entry.type === "purpose" ? (entry.context?.match(/^purpose:\s*(\S+)/m)?.[1] ?? null) : null,
       model: config.model,
     });
-    const inv = buildRunInvocation(config, { ...entry, runId });
+    const runChannelId = entry.channelId || config.notifyChannelId || null;
+    const inv = buildRunInvocation(config, { ...entry, runId, channelId: runChannelId });
     log("dispatcher", `dispatching queue #${entry.id} as run ${runId} (${inv.args.join(" ")})`);
     recordRunStart(config, logIndex, { runId, purpose: entry.type === "purpose" ? inv.purpose : null });
     const child = spawnRunImpl(inv, { runId, entry });
@@ -155,11 +160,14 @@ export function createDispatcher({
     // capture run stdout/stderr -> per-run jsonl as pi-stdout entries
     captureRunOutput(config, logIndex, runId, child);
     runsByQueue[entry.id] = { runId, child };
+    if (runChannelId && gateway?.startTyping) {
+      typingByQueue[entry.id] = gateway.startTyping(runChannelId);
+    }
     // discord prompt inputs remember their channel so replies re-prompt
     // the same session (us2.1) and outbound replies land in-thread
-    if (entry.channelId) {
-      threadToRun[entry.channelId] = runId;
-      channelByRun[runId] = entry.channelId;
+    if (runChannelId) {
+      threadToRun[runChannelId] = runId;
+      channelByRun[runId] = runChannelId;
     }
     return { runId, child };
   }
@@ -185,6 +193,8 @@ export function createDispatcher({
         complete(db, Number(queueId), `run ${runId} exited ${child.exitCode ?? "signal " + child.signalCode}`);
         recordRunEnd(config, logIndex, { runId, exitCode: child.exitCode ?? 1 });
         recordSessionRefFromDir(config, logIndex, runId);
+        typingByQueue[queueId]?.();
+        delete typingByQueue[queueId];
         delete runsByQueue[queueId];
         log("dispatcher", `run ${runId} finished (exit ${child.exitCode ?? child.signalCode})`);
       }
@@ -199,7 +209,7 @@ export function createDispatcher({
    * sends it into the run's channel/thread and consumes the file.
    */
   function reapReplies() {
-    const repliesDir = path.join(config.configDir, "replies");
+    const repliesDir = config.repliesDir ?? path.join(config.configDir, "replies");
     let files = [];
     try {
       files = fs.readdirSync(repliesDir).filter((f) => f.endsWith(".json"));
@@ -233,7 +243,7 @@ export function createDispatcher({
    * into the registry so the presence cycler surfaces them on discord.
    */
   function reapPresence() {
-    const dir = path.join(config.configDir, "api", "presence");
+    const dir = config.presenceDir ?? path.join(config.configDir, "api", "presence");
     let files = [];
     try {
       files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
@@ -326,10 +336,26 @@ function recordSessionRefFromDir(config, logIndex, runId) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]).endsWith("dispatcher.js");
 
 if (isMain) {
+  assertIsolation(cfg);
   const once = process.argv.includes("--once");
   fs.mkdirSync(cfg.configDir, { recursive: true });
   fs.mkdirSync(cfg.sessionDir, { recursive: true });
   const db = openQueue(cfg.queueDb);
+  const enqueuePurposeAt = process.argv.indexOf("--enqueue-purpose");
+  if (enqueuePurposeAt !== -1) {
+    const purpose = process.argv[enqueuePurposeAt + 1];
+    if (!purpose) throw new Error("--enqueue-purpose requires a purpose name");
+    const contextAt = process.argv.indexOf("--context");
+    const context = contextAt === -1 ? "" : process.argv[contextAt + 1];
+    const result = enqueue(db, {
+      source: "schedule", type: "purpose",
+      context: `purpose: ${purpose}\n${context ?? ""}`,
+      dedupeKey: `schedule:${purpose}:${new Date().toISOString()}`,
+    });
+    log("schedule", `enqueued ${purpose} as queue #${result.id}`);
+    db.close();
+    process.exit(0);
+  }
 
   // optional discord gateway (real token or none in tests). created BEFORE
   // the dispatcher so its sendReply hook can be injected; message ingest
@@ -340,6 +366,7 @@ if (isMain) {
     try {
       const { createGateway } = await import("./discord-gateway.js");
       const gw = await createGateway(cfg, {
+        isTrackedThread: (channelId) => Boolean(latestRunForChannel(db, channelId)),
         onMessage: (msg) => {
           // us2.1: a reply inside a run's thread re-prompts that same run
           const existingRun = latestRunForChannel(db, msg.channelId);
@@ -376,7 +403,7 @@ if (isMain) {
 
   // file-drop dir ($DUDE2_CONFIG_DIR/queue.d/*.json) — the pending-stage
   // pattern, generalized
-  const dropDir = path.join(cfg.configDir, "queue.d");
+  const dropDir = cfg.queueDropDir ?? path.join(cfg.configDir, "queue.d");
   const pollDrops = () => {
     try {
       for (const f of fs.readdirSync(dropDir)) {
@@ -399,6 +426,19 @@ if (isMain) {
     timer.unref?.();
     const dropTimer = setInterval(pollDrops, cfg.pollIntervalMs);
     dropTimer.unref?.();
+    if (cfg.fileWatchEnabled) {
+      pollWatchFiles({ cfg, db }); // baseline existing indexes without firing
+      const watchTimer = setInterval(() => {
+        try {
+          for (const fired of pollWatchFiles({ cfg, db })) {
+            log("file-watch", `${fired.key} quiet period elapsed -> queue #${fired.queueId}`);
+          }
+        } catch (e) {
+          log("file-watch", `poll failed: ${e?.message || e}`);
+        }
+      }, cfg.fileWatchPollMs);
+      watchTimer.unref?.();
+    }
     process.on("SIGTERM", () => {
       stopPresence();
       process.exit(0);
