@@ -70,6 +70,13 @@ ensure_credentials() {
     local tmp
     tmp="$(mktemp)"
     if "$GWS_OP" read "$GWS_OP_ITEM" > "$tmp" 2>/dev/null && [[ -s "$tmp" ]]; then
+      # harden against a stale client_secret in the credentials item: if the oauth
+      # client item is reachable and its secret differs, patch it into the temp
+      # credentials file (google rejects refresh with the OLD secret after rotation,
+      # while the refresh token itself stays valid). 2026-11-29 incident.
+      if "$GWS_OP" read "$GWS_OP_CLIENT_ITEM" 2>/dev/null | patch_client_secret "$tmp"; then
+        : # patched
+      fi
       chmod 600 "$tmp"
       export GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE="$tmp"
       # clean up on exit so credentials don't linger
@@ -90,6 +97,27 @@ set up one of:
 see SKILL.md for the full setup guide.
 EOF
   return 1
+}
+
+# patch_client_secret <credentials_file>
+# reads an oauth client_secret.json (installed app format) on stdin; if the
+# credentials file has a matching client_id with a DIFFERENT client_secret,
+# rewrites the file with the client-side secret. silently no-ops on any
+# mismatch (different client_id) or malformed input.
+patch_client_secret() {
+  local creds="$1" client_json client_id client_secret
+  client_json="$(cat)"
+  client_id="$(echo "$client_json" | jq -r '.installed.client_id // empty' 2>/dev/null)" || return 1
+  client_secret="$(echo "$client_json" | jq -r '.installed.client_secret // empty' 2>/dev/null)" || return 1
+  [[ -n "$client_id" && -n "$client_secret" ]] || return 1
+  local cur_id cur_secret
+  cur_id="$(jq -r '.client_id // empty' "$creds" 2>/dev/null)" || return 1
+  cur_secret="$(jq -r '.client_secret // empty' "$creds" 2>/dev/null)" || return 1
+  [[ "$cur_id" == "$client_id" && "$cur_secret" != "$client_secret" ]] || return 0
+  local patched
+  patched="$(jq --arg cs "$client_secret" '.client_secret = $cs' "$creds")" || return 1
+  printf '%s\n' "$patched" > "$creds"
+  echo "gwsx: patched stale client_secret from oauth client item into credentials" >&2
 }
 
 # auth-login: run `gws auth login` using the oauth client pulled from 1password.
