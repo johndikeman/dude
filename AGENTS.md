@@ -38,10 +38,11 @@ repos:
 hash has stayed unchanged for 7 minutes. first sight establishes a baseline;
 another edit restarts the quiet period. no 15-minute wait-runner remains.
 
-- `ai-tasks.md` → normal task run
+- `dude2-tasks.md` → normal dude2 task run
 - `ai-projects-dude2.md` → `eng-orchestrator` supervisor
 
-the project index is deliberately separate from v1's `ai-projects.md`.
+both indexes are deliberately separate from v1's `ai-tasks.md` and
+`ai-projects.md`, so the two runtimes never process the same checklist.
 
 ## engineering pipeline
 

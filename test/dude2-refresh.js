@@ -35,7 +35,7 @@ test("file watcher baselines, debounces rapid edits, and enqueues only after sev
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 1250 }), []);
   const fired = pollWatchFiles({ cfg, db, now: 1300 });
   assert.equal(fired.length, 1);
-  assert.equal(fired[0].key, "ai-tasks");
+  assert.equal(fired[0].key, "dude2-tasks");
   assert.equal(peekNext(db).type, "prompt");
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "same settled edit never refires");
 });
@@ -46,14 +46,19 @@ test("clean-run rebaseline suppresses self-trigger but keeps later human edits",
   fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] second\n");
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 1100 }), []);
   // emulate the agent's own edit being settled while the run is finishing
-  assert.deepEqual(rebaselineWatchFiles({ cfg, now: 1200 }), ["ai-tasks", "ai-projects"]);
+  assert.deepEqual(rebaselineWatchFiles({ cfg, now: 1200 }), ["dude2-tasks", "ai-projects"]);
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "agent self-edit must not refire after rebaseline");
   // a later edit is still picked up and fires after the quiet period
   fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] second\n- [ ] third\n");
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5100 }), []);
   const fired = pollWatchFiles({ cfg, db, now: 5200 });
   assert.equal(fired.length, 1);
-  assert.equal(fired[0].key, "ai-tasks");
+  assert.equal(fired[0].key, "dude2-tasks");
+});
+
+test("task watcher uses dude2-tasks.md instead of v1's ai-tasks.md", (t) => {
+  const { cfg } = sandbox(t);
+  assert.match(cfg.tasksFile, /dude2-tasks\.md$/);
 });
 
 test("project watcher uses the dude2-only index and eng-orchestrator purpose", (t) => {

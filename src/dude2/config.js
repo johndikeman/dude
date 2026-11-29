@@ -100,7 +100,10 @@ export function loadConfig(env = process.env) {
   if (!env.DUDE2_WORKSPACE) cfg.workspace = path.join(configDir, "workspace");
   if (!cfg.exportDir) cfg.exportDir = path.join(cfg.logDir, "export");
   if (!cfg.logIndexDb) cfg.logIndexDb = path.join(cfg.logDir, "index.db");
-  if (!cfg.tasksFile) cfg.tasksFile = path.join(cfg.obsidianDir, "ai-tasks.md");
+  // dude2 has its own task index so v1 and dude2 never process the same
+  // checklist (john 2026-11-29: "make a separate dude2-tasks file like for
+  // the ai-projects flow").
+  if (!cfg.tasksFile) cfg.tasksFile = path.join(cfg.obsidianDir, "dude2-tasks.md");
   if (!cfg.projectsFile) cfg.projectsFile = path.join(cfg.obsidianDir, "ai-projects-dude2.md");
   return cfg;
 }
