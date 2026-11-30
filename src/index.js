@@ -66,6 +66,7 @@ import {
   readBreadcrumb,
   clearBreadcrumb,
   writeResumeOneShot,
+  resolveResumeTarget,
   buildResumePrompt,
   appendSessionMarker,
 } from "./interrupted.js";
@@ -582,16 +583,21 @@ async function runCycle(message = null, sessionFileToResume = null) {
   log(`runCycle: working directory = ${cwd}`);
 
   // interrupted-run resume: --resume-interrupted opens the session named
-  // in the breadcrumb and lets the model finish/close out its prior work
+  // on the command line (preferred) or in the breadcrumb, and lets the
+  // model finish/close out its prior work. the dispatcher passes
+  // --resume-session explicitly because it consumes the breadcrumb when it
+  // enqueues the resume; another interruption before this run starts could
+  // also overwrite the breadcrumb with a different session.
   const wantResume = process.argv.includes("--resume-interrupted");
   let resumeInfo = null;
   if (wantResume) {
     const bc = readBreadcrumb({ configDir: paths.configDir });
-    if (bc?.sessionFile && fs.existsSync(bc.sessionFile)) {
-      sessionFileToResume = bc.sessionFile;
-      resumeInfo = bc;
+    const target = resolveResumeTarget({ argv: process.argv, breadcrumb: bc });
+    if (target) {
+      sessionFileToResume = target.sessionFile;
+      resumeInfo = target;
       log(
-        `runCycle: resuming interrupted run from ${bc.sessionFile} (killed at ${bc.ts})`,
+        `runCycle: resuming interrupted run from ${target.sessionFile} (killed at ${target.ts})`,
       );
     } else {
       log(

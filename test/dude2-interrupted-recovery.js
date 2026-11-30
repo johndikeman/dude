@@ -22,7 +22,7 @@ import {
 } from "./../src/dude2/registry.js";
 import { recoverInterrupted } from "./../src/dude2/dispatcher.js";
 import { openQueue, enqueue, peekNext, claimNext } from "./../src/dude2/queue.js";
-import { writeBreadcrumb, RESUME_ONESHOT_NAME } from "./../src/interrupted.js";
+import { writeBreadcrumb, RESUME_ONESHOT_NAME, resolveResumeTarget } from "./../src/interrupted.js";
 
 function tmpState() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec-")), "agents-state.json");
@@ -103,10 +103,16 @@ test("recoverInterrupted: reconciles stale runs, enqueues resume, clears breadcr
   assert.match(state.runs[0].note, /interrupted/);
   assert.equal(listRunning(config.agentsStateFile).length, 0);
 
-  // 2. resume enqueued with the flag, breadcrumb consumed
+  // 2. resume enqueued with the flag AND the session file: the dispatcher
+  // clears the breadcrumb, so the child cannot rely on re-reading it.
   const next = peekNext(db);
   assert.ok(next, "resume entry enqueued");
-  assert.deepEqual(next.args, ["--resume-interrupted"]);
+  assert.ok(next.args.includes("--resume-interrupted"));
+  assert.equal(
+    next.args[next.args.indexOf("--resume-session") + 1],
+    "/tmp/sess/x.jsonl",
+  );
+  assert.ok(next.args.includes("--resume-ts"));
   assert.match(next.context, /interrupted/i);
   assert.equal(fs.existsSync(path.join(dir, "interrupted.json")), false);
 
@@ -123,4 +129,48 @@ test("recoverInterrupted: no breadcrumb is a clean no-op", () => {
   const db = openQueue(tmpDb());
   recoverInterrupted({ config, db, log: () => {} });
   assert.equal(peekNext(db), null);
+});
+
+test("resolveResumeTarget: explicit --resume-session wins over the breadcrumb", () => {
+  const target = resolveResumeTarget({
+    argv: ["node", "index.js", "--resume-interrupted", "--resume-session", "/tmp/explicit.jsonl", "--resume-ts", "2026-11-29T23:01:26.189Z"],
+    breadcrumb: { sessionFile: "/tmp/from-breadcrumb.jsonl", ts: "2026-01-01T00:00:00Z" },
+    exists: () => true,
+  });
+  assert.deepEqual(target, { sessionFile: "/tmp/explicit.jsonl", ts: "2026-01-01T00:00:00Z" });
+});
+
+test("resolveResumeTarget: falls back to the breadcrumb and its ts", () => {
+  const target = resolveResumeTarget({
+    argv: ["node", "index.js", "--resume-interrupted"],
+    breadcrumb: { sessionFile: "/tmp/from-breadcrumb.jsonl", ts: "2026-01-01T00:00:00Z" },
+    exists: () => true,
+  });
+  assert.deepEqual(target, { sessionFile: "/tmp/from-breadcrumb.jsonl", ts: "2026-01-01T00:00:00Z" });
+});
+
+test("resolveResumeTarget: returns null when the named file is gone", () => {
+  assert.equal(resolveResumeTarget({
+    argv: ["node", "index.js", "--resume-interrupted", "--resume-session", "/tmp/gone.jsonl"],
+    breadcrumb: null,
+    exists: () => false,
+  }), null);
+});
+
+test("recoverInterrupted: repeated startup with the same breadcrumb dedupes the resume", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec4-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  const db = openQueue(tmpDb());
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/same.jsonl", configDir: dir });
+  recoverInterrupted({ config, db, log: () => {} });
+  const first = peekNext(db);
+  // simulate another dispatcher restart before the resume ran: the
+  // breadcrumb is gone, so re-write the same one and recover again
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/same.jsonl", configDir: dir });
+  recoverInterrupted({ config, db, log: () => {} });
+  const again = peekNext(db);
+  assert.equal(again.id, first.id);
 });

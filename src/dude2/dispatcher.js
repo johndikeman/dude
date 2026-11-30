@@ -110,17 +110,25 @@ export function recoverInterrupted({ config, db, log }) {
   const reconciled = reconcileStaleRuns(config.agentsStateFile);
   if (reconciled > 0) log("dispatcher", `interrupted-run recovery: reconciled ${reconciled} stale running entr${reconciled === 1 ? "y" : "ies"} in agents-state`);
 
-  // 2. resume: consume the breadcrumb and enqueue a resume run
+  // 2. resume: consume the breadcrumb and enqueue a resume run. the
+  // session file is passed explicitly in args because we clear the
+  // breadcrumb here: the child may start minutes later, and a second
+  // interruption in between would overwrite it with a different session.
   const bc = readBreadcrumb({ configDir: config.configDir });
   if (bc) {
     try {
+      const args = ["--resume-interrupted"];
+      if (bc.sessionFile) args.push("--resume-session", bc.sessionFile);
+      if (bc.ts) args.push("--resume-ts", bc.ts);
       enqueue(db, {
         source: "file-drop",
         type: "prompt",
         context: buildResumePrompt(bc),
-        args: ["--resume-interrupted"],
+        args,
         trigger: "resume after interrupted run",
-        dedupeKey: "resume-interrupted",
+        // per-session key: a new interruption must not be deduped against
+        // an older pending resume for a different session.
+        dedupeKey: `resume-interrupted:${bc.sessionFile || bc.ts}`,
       });
       clearBreadcrumb({ configDir: config.configDir });
       log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
