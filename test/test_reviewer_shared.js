@@ -46,9 +46,9 @@ test("itemTitle + truncatePreview exact boundary", () => {
   assert.equal(truncatePreview("abcd", 3), "ab…");
 });
 
-test("swipeDecision: right annotate, left dismiss, vertical scroll, below none", () => {
+test("swipeDecision: right annotate, left back, vertical scroll, below none", () => {
   assert.equal(swipeDecision({ dx: 80, dy: 2 }), "annotate");
-  assert.equal(swipeDecision({ dx: -80, dy: 2 }), "dismiss");
+  assert.equal(swipeDecision({ dx: -80, dy: 2 }), "back");
   assert.equal(swipeDecision({ dx: 5, dy: 80 }), "scroll");
   assert.equal(swipeDecision({ dx: 30, dy: 2 }), "none");
   assert.equal(swipeDecision({ dx: 80, dy: 80 }), "scroll");

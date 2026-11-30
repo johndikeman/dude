@@ -73,14 +73,14 @@ export function truncatePreview(text, limit = 8192) {
 /**
  * pointer gesture decision. vertical-dominant motion is native scroll;
  * horizontal right past the threshold opens the annotation drawer, left
- * dismisses (no write), below threshold is none.
+ * goes back to the session list, below threshold is none.
  */
 export function swipeDecision({ dx = 0, dy = 0, threshold = 72 } = {}) {
   const x = Number(dx) || 0;
   const y = Number(dy) || 0;
   if (Math.abs(y) >= Math.abs(x)) return "scroll";
   if (x >= threshold) return "annotate";
-  if (x <= -threshold) return "dismiss";
+  if (x <= -threshold) return "back";
   return "none";
 }
 
