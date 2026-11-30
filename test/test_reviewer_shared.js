@@ -13,6 +13,9 @@ import {
   swipeDecision,
   groupByParent,
   juiceEnabled,
+  progressPercent,
+  progressLabel,
+  resumeIndex,
 } from "../src/dude2/reviewer/shared.js";
 
 test("formatUsd: zero, cents, sub-cent", () => {
@@ -70,4 +73,24 @@ test("juiceEnabled honors reduced-motion and ?juice=off", () => {
   assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: "off" }), false);
   assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: null }), true);
   assert.equal(juiceEnabled({}), true);
+});
+
+test("progress: percent, label, and resume index clamp to current items", () => {
+  assert.equal(progressPercent({ total: 0 }), 0);
+  assert.equal(progressPercent({ maxIndex: 0, total: 10 }), 10);
+  assert.equal(progressPercent({ maxIndex: 4, total: 10 }), 50);
+  assert.equal(progressPercent({ maxIndex: 9, total: 10 }), 100);
+  assert.equal(progressPercent({ maxIndex: 99, total: 10 }), 100);
+
+  assert.equal(progressLabel({ total: 0 }), "no cards");
+  assert.equal(progressLabel({ total: 10, maxIndex: null }), "not started");
+  assert.equal(progressLabel({ total: 10, maxIndex: 4 }), "50% · 5/10");
+  assert.equal(progressLabel({ total: 10, maxIndex: 9 }), "all read");
+
+  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
+  assert.equal(resumeIndex(items, { index: 2, itemId: "c" }), 2);
+  assert.equal(resumeIndex(items, { index: 2, itemId: "gone" }), 2);
+  assert.equal(resumeIndex(items, { index: 99 }), 2);
+  assert.equal(resumeIndex(items, { index: -4 }), 0);
+  assert.equal(resumeIndex([], { index: 2 }), 0);
 });

@@ -47,6 +47,44 @@ export function formatDuration(ms) {
   return `${(n / 3_600_000).toFixed(1)}h`;
 }
 
+/** percentage read for the list meter. maxIndex is the furthest card reached. */
+export function progressPercent({ index = null, maxIndex = null, total = 0 } = {}) {
+  const count = Math.max(0, Number(total) || 0);
+  if (!count) return 0;
+  const raw = Number.isInteger(maxIndex) ? maxIndex : Number.isInteger(index) ? index : -1;
+  const reached = Math.max(-1, Math.min(raw, count - 1));
+  return Math.round(((reached + 1) / count) * 100);
+}
+
+/** compact main-page label for a session's reading progress. */
+export function progressLabel(progress = {}) {
+  const total = Math.max(0, Number(progress.total) || 0);
+  const maxIndex = Number.isInteger(progress.maxIndex) ? progress.maxIndex : null;
+  if (!total) return "no cards";
+  if (maxIndex == null) return "not started";
+  const percent = progressPercent({ ...progress, total });
+  const card = Math.min(maxIndex, total - 1) + 1;
+  if (percent >= 100) return "all read";
+  return `${percent}% · ${card}/${total}`;
+}
+
+/**
+ * index to scroll to when reopening a session. prefer the exact card id (the
+ * item list can change when a run is resumed), fall back to the saved index,
+ * clamp everything to the current items.
+ */
+export function resumeIndex(items, progress = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return 0;
+  if (progress?.itemId) {
+    const found = list.findIndex((item) => item?.id === progress.itemId);
+    if (found >= 0) return found;
+  }
+  const idx = Number(progress?.index);
+  if (Number.isInteger(idx)) return Math.max(0, Math.min(idx, list.length - 1));
+  return 0;
+}
+
 export function itemTitle(item) {
   if (!item) return "item";
   switch (item.kind) {

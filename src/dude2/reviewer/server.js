@@ -16,6 +16,7 @@ import {
   getItem,
   annotateSession,
   annotateItem,
+  saveProgress,
   buildTree,
   stats,
 } from "./store.js";
@@ -196,6 +197,18 @@ export function createServer({ cfg, db, fsMod = fs }) {
         const item = getItem(db, m[1], m[2]);
         if (!item) return json(res, 404, { error: "item not found" });
         return json(res, 200, { item: fullItem(item) });
+      }
+      m = p.match(/^\/api\/sessions\/([^/]+)\/progress$/);
+      if (req.method === "POST" && m) {
+        const body = await readBody(req);
+        try {
+          const session = saveProgress(db, m[1], { index: body.index, itemId: body.itemId ?? null });
+          if (!session) return json(res, 404, { error: "session not found" });
+          return json(res, 200, { session });
+        } catch (e) {
+          if (e instanceof RangeError) return json(res, 400, { error: e.message });
+          throw e;
+        }
       }
       m = p.match(/^\/api\/sessions\/([^/]+)\/rating$/);
       if (req.method === "POST" && m) {
