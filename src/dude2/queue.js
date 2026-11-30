@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS queue (
   trigger_text TEXT,
   args TEXT,
   retry_count INTEGER NOT NULL DEFAULT 0,
+  parent_run_id TEXT,
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL,
   claimed_at TEXT,
@@ -76,6 +77,7 @@ export function normalizeInput(input) {
     runId: input.runId ?? null,
     dedupeKey: input.dedupeKey ?? null,
     channelId: input.channelId ?? null,
+    parentRunId: input.parentRunId ?? null,
     trigger: trigger ? trigger.trim() || null : null,
     args: Array.isArray(input.args) ? input.args : [],
   };
@@ -97,6 +99,9 @@ export function openQueue(dbPath) {
   if (!cols.includes("retry_count")) {
     db.exec("ALTER TABLE queue ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0");
   }
+  if (!cols.includes("parent_run_id")) {
+    db.exec("ALTER TABLE queue ADD COLUMN parent_run_id TEXT");
+  }
   return db;
 }
 
@@ -113,7 +118,7 @@ export function enqueue(db, input) {
     if (existing) return { id: existing.id, deduped: true };
   }
   const stmt = db.prepare(
-    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, args, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, args, parent_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const res = stmt.run(
     e.source,
@@ -124,6 +129,7 @@ export function enqueue(db, input) {
     e.channelId,
     e.trigger,
     JSON.stringify(e.args),
+    e.parentRunId,
     new Date().toISOString(),
   );
   return { id: Number(res.lastInsertRowid), deduped: false };
@@ -189,6 +195,7 @@ function shape(row) {
     dedupeKey: row.dedupe_key,
     channelId: row.channel_id,
     trigger: row.trigger_text,
+    parentRunId: row.parent_run_id ?? null,
     args: JSON.parse(row.args ?? "[]"),
     retryCount: Number(row.retry_count ?? 0),
     status: row.status,

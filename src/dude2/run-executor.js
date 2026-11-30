@@ -14,6 +14,7 @@
  * model provider.
  */
 
+import fs from "fs";
 import path from "path";
 
 /**
@@ -76,6 +77,17 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   };
   env.DUDE_LAST_RUN_FILE = cfg.lastRunFile;
 
+  // real parent/child lineage (2026-11-30): a spawned run records which run
+  // called it, and — when the parent already has a pi session — the exact
+  // parent session file, so the child's pi session header can carry
+  // parentSession and the reviewer/tree gets real data instead of guessing.
+  const parentRunId = entry.parentRunId ?? null;
+  if (parentRunId) {
+    env.DUDE2_PARENT_RUN_ID = parentRunId;
+    const parentSession = resolveParentSessionFile(cfg, parentRunId);
+    if (parentSession) env.DUDE2_PARENT_SESSION = parentSession;
+  }
+
   return { cmd: process.execPath, args: [impl, ...args], env, runSessionDir, purpose };
 }
 
@@ -106,6 +118,42 @@ export function describeTrigger(entry = {}) {
     default:
       return { text: "scheduled run", silent: false };
   }
+}
+
+/**
+ * newest-mtime pi session jsonl under sessions/<parentRunId>/. undefined when
+ * the run dir is missing/empty (the child still gets DUDE2_PARENT_RUN_ID; it
+ * just cannot name a session file yet).
+ */
+export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) {
+  if (!parentRunId) return undefined;
+  const dir = path.join(cfg.sessionDir, parentRunId);
+  let files = [];
+  try {
+    files = fsMod
+      .readdirSync(dir)
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((f) => {
+        const full = path.join(dir, f);
+        let mtimeMs = 0;
+        try { mtimeMs = fsMod.statSync(full).mtimeMs; } catch { /* race: ignore */ }
+        return { full, mtimeMs };
+      });
+  } catch {
+    return undefined;
+  }
+  if (!files.length) return undefined;
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs || b.full.localeCompare(a.full));
+  return files[0].full;
+}
+
+/**
+ * pi SessionManager.create options for a run. extracted from src/index.js so
+ * the lineage wiring is unit-testable without booting pi (test seam from the
+ * test plan). absent env -> {} (pi's default: no parent).
+ */
+export function sessionCreateOptions(env = process.env) {
+  return env.DUDE2_PARENT_SESSION ? { parentSession: env.DUDE2_PARENT_SESSION } : {};
 }
 
 function purposeFromEntry(entry) {

@@ -63,13 +63,44 @@ project, stage, absolute doc path, pipeline line, PR/artifact paths, and test
 commands. never use pending-stage.json, hand-written systemd-run, or the removed
 `engineering-task` skill.
 
+## session reviewer
+
+`src/dude2/reviewer/` is the phone-first replacement for langfuse: a node
+stdlib http server + sqlite + static SPA that reads pi session jsonl directly.
+it never writes session files. run it with `dude2-reviewer` (or the
+`dude2-reviewer.service` user unit from `nix/dude-agent.nix`); it binds
+`127.0.0.1:4723` and is exposed over the tailnet with `tailscale serve`, never
+funnel. `DUDE2_REVIEW_DB` is the mutable store (`~/.config/dude2/review/review.db`)
+and is in `PATH_SPECS`; `DUDE2_REVIEW_EXTRA_SESSION_DIRS` is a colon list of
+read-only extra roots. v1 import is ON by default (labeled `v1` in the UI) for
+`~/.config/dude/sessions`; set the env var empty to disable it.
+
+review metadata: whole-session 1-10 + notes + "mark reviewed" is separate from
+per-item (turn/tool call) annotations. the SPA is vertical snap cards with
+swipe-right annotation, keyboard fallbacks, and a GSAP juice pass that honors
+`prefers-reduced-motion` / `?juice=off` (vendored locally, no CDN/npm).
+
+## session lineage contract
+
+spawned runs carry real lineage, not inferred guesses:
+
+- `spawn_run` writes `parentRunId` (the calling `DUDE2_RUN_ID`) into the queue drop;
+  `queue.parent_run_id` persists it and the dispatcher passes it through.
+- `run-executor.js` sets `DUDE2_PARENT_RUN_ID` and, when resolvable,
+  `DUDE2_PARENT_SESSION` (newest jsonl in `sessions/<parentRunId>/`).
+- `src/index.js` calls `SessionManager.create(cwd, dir, sessionCreateOptions(env))`,
+  so the child pi session header carries `parentSession`.
+- `logs/index.db` `runs` gains `parent_run_id` / `parent_session_id`; the reviewer
+  prefers the header path and falls back to the run record.
+
 ## state-path rule (hard requirement)
 
 every mutable path is in `PATH_SPECS` in `src/dude2/config.js`, env-overridable,
 and declared in `nix/dude-agent.nix`. when adding a path, change all three and
 extend `test/dude2-config.js`. do not hide a path in a tool or skill.
 
-the module explicitly declares queue/registry/log/session roots, watcher state,
+the module explicitly declares queue/registry/log/session roots, the reviewer
+db/port/token/extra roots, watcher state,
 last-run result, discord map, reply/queue/presence drops, export dir, obsidian
 vault, task index, and dude2-only project index. it also owns scheduled purpose
 timers and continuous obsidian sync. legacy wait-state sync extensions are not

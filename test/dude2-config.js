@@ -101,3 +101,58 @@ test("obsidianDir: env-overridable (DUDE2_OBSIDIAN_DIR), sane default — v1 age
   const cfg = loadConfig({ ...CLEAN_ENV, DUDE2_OBSIDIAN_DIR: "/x/vault" });
   assert.equal(cfg.obsidianDir, "/x/vault");
 });
+
+test("reviewer: reviewDb default + env override, port/token/dirs", () => {
+  const cfg = loadConfig(CLEAN_ENV);
+  assert.equal(cfg.reviewDb, "/home/tester/.config/dude2/review/review.db");
+  assert.equal(cfg.reviewPort, 4723);
+  assert.equal(cfg.reviewToken, null);
+  // amendment (john 2026-11-30): v1 import ON by default, clearly labelable
+  assert.deepEqual(cfg.reviewExtraSessionDirs, ["/home/tester/.config/dude/sessions"]);
+
+  const over = loadConfig({
+    ...CLEAN_ENV,
+    DUDE2_REVIEW_DB: "/x/review.db",
+    DUDE2_REVIEW_PORT: "5123",
+    DUDE2_REVIEW_TOKEN: "tok",
+    DUDE2_REVIEW_EXTRA_SESSION_DIRS: " /a/sessions : /b/sessions ",
+  });
+  assert.equal(over.reviewDb, "/x/review.db");
+  assert.equal(over.reviewPort, 5123);
+  assert.equal(over.reviewToken, "tok");
+  assert.deepEqual(over.reviewExtraSessionDirs, ["/a/sessions", "/b/sessions"]);
+
+  // an explicit empty value disables v1 import
+  assert.deepEqual(loadConfig({ ...CLEAN_ENV, DUDE2_REVIEW_EXTRA_SESSION_DIRS: "" }).reviewExtraSessionDirs, []);
+  // garbage port falls back to the default
+  assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_REVIEW_PORT: "banana" }).reviewPort, 4723);
+});
+
+test("reviewer: PATH_SPECS.reviewDb exists and isolation still passes", () => {
+  assert.ok(PATH_SPECS.reviewDb);
+  assert.equal(PATH_SPECS.reviewDb.envVar, "DUDE2_REVIEW_DB");
+  assert.equal(assertIsolation(loadConfig(CLEAN_ENV), CLEAN_ENV), true);
+});
+
+test("nix module + AGENTS.md declare the reviewer surface (structural)", async () => {
+  const fs = await import("fs");
+  const path = await import("path");
+  const root = path.join(path.dirname(new URL(import.meta.url).pathname), "..");
+  const nix = fs.readFileSync(path.join(root, "nix/dude-agent.nix"), "utf8");
+  for (const needle of [
+    "reviewDb",
+    "reviewer.enable",
+    "reviewer.port",
+    "reviewer.tokenFile",
+    "reviewer.extraSessionDirs",
+    "reviewer.reviewDb",
+    "dude2-reviewer.service",
+    "DUDE2_REVIEW_DB",
+    "DUDE2_REVIEW_EXTRA_SESSION_DIRS",
+  ]) {
+    assert.ok(nix.includes(needle), `nix module missing ${needle}`);
+  }
+  const agents = fs.readFileSync(path.join(root, "AGENTS.md"), "utf8");
+  assert.match(agents, /dude2-reviewer/);
+  assert.match(agents, /parentSession/);
+});
