@@ -134,6 +134,29 @@ export async function check() {
   return file;
 }
 
+/**
+ * resolve the session a `--resume-interrupted` run should open.
+ *
+ * the dispatcher passes `--resume-session <file>` explicitly because it
+ * consumes the breadcrumb when it enqueues the resume (and a second
+ * interruption before the child starts could overwrite the breadcrumb with
+ * a different session). fall back to the breadcrumb for manual/v1-style
+ * invocations. returns `{ sessionFile, ts }` or null when neither names an
+ * existing file.
+ */
+export function resolveResumeTarget({ argv = process.argv, breadcrumb = null, exists = fs.existsSync } = {}) {
+  const argValue = (flag) => {
+    const i = argv.indexOf(flag);
+    return i !== -1 ? argv[i + 1] : null;
+  };
+  const target = argValue("--resume-session") || breadcrumb?.sessionFile || null;
+  if (!target || !exists(target)) return null;
+  return {
+    sessionFile: target,
+    ts: breadcrumb?.ts || argValue("--resume-ts") || "unknown time",
+  };
+}
+
 /** prompt used when a run resumes an interrupted session. */
 export function buildResumePrompt(breadcrumb, now = new Date()) {
   return `Current date: ${now.toLocaleString("en-US")}
