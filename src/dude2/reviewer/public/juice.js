@@ -40,9 +40,48 @@ export function onCardActive(el) {
   track(gsap.fromTo(bits, { y: 10, opacity: 0.25 }, { y: 0, opacity: 1, duration: 0.32, stagger: 0.04, ease: "power2.out", overwrite: true }));
 }
 
-export function onAnnotationOpen(el) {
-  if (!enabled || !gsap || !el) return;
-  track(gsap.fromTo(el, { y: 60, opacity: 0 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out", overwrite: true }));
+/**
+ * swing the annotation sheet out of the edge the card was swiped toward.
+ * right swipe -> enters from the right; left (keyboard/future) -> from the
+ * left. the small rotation is what makes it read as a swing, not a slide.
+ */
+export function onAnnotationOpen(el, { direction = "right", strength = 1 } = {}) {
+  if (!enabled || !gsap || !el) return null;
+  const dir = direction === "left" ? -1 : 1;
+  const bits = el.querySelectorAll("h2, .rating-row, .tag-row, textarea, .drawer-actions");
+  gsap.killTweensOf([el, ...bits]);
+  gsap.set(el, { transformOrigin: dir > 0 ? "right center" : "left center" });
+  const tl = gsap.timeline();
+  tl.fromTo(
+    el,
+    { xPercent: dir * 100, rotation: dir * 3 * strength, opacity: 0.55 },
+    { xPercent: 0, rotation: 0, opacity: 1, duration: 0.42, ease: "back.out(1.55)", overwrite: true },
+  );
+  if (bits.length) {
+    tl.fromTo(bits, { x: dir * 18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.3, stagger: 0.025, ease: "power2.out" }, 0.06);
+  }
+  track(tl);
+  return tl;
+}
+
+/** slide the sheet back toward the edge it came from, then hide it. */
+export function onAnnotationClose(el, { direction = "right", onComplete } = {}) {
+  if (!enabled || !gsap || !el) {
+    onComplete?.();
+    return null;
+  }
+  const dir = direction === "left" ? -1 : 1;
+  gsap.killTweensOf(el);
+  const tl = gsap.to(el, {
+    xPercent: dir * 100,
+    rotation: dir * 2,
+    opacity: 0,
+    duration: 0.22,
+    ease: "power2.in",
+    onComplete,
+  });
+  track(tl);
+  return tl;
 }
 
 export function onCostTick(el, from, to, formatter) {

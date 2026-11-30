@@ -12,6 +12,10 @@ import { DatabaseSync } from "node:sqlite";
 import { parseSession, sessionSummary } from "./parse.js";
 import { progressPercent } from "./shared.js";
 
+// bump when parseSession/cost semantics change so cached rows are re-parsed
+// even when the session file itself is unchanged.
+export const PARSER_VERSION = 2;
+
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
   session_id TEXT PRIMARY KEY,
@@ -25,6 +29,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   started_at TEXT,
   ended_at TEXT,
   cached_at TEXT NOT NULL,
+  parser_version INTEGER NOT NULL DEFAULT 0,
   models_json TEXT NOT NULL DEFAULT '[]',
   cost_usd REAL NOT NULL DEFAULT 0,
   input_tokens INTEGER NOT NULL DEFAULT 0,
@@ -77,6 +82,7 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = (file) => new DatabaseS
   const db = openDb(file);
   db.exec(SCHEMA);
   ensureColumn(db, "sessions", "source", "source TEXT NOT NULL DEFAULT 'dude2'");
+  ensureColumn(db, "sessions", "parser_version", "parser_version INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "sessions", "parent_run_id", "parent_run_id TEXT");
   ensureColumn(db, "sessions", "item_count", "item_count INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "sessions", "progress_index", "progress_index INTEGER");
@@ -153,7 +159,7 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
   const files = scanFiles(cfg, fsMod);
   const parents = parentRuns(cfg, openDb);
   const existing = new Map(
-    db.prepare("SELECT session_id, path, mtime, size FROM sessions").all().map((r) => [r.path, r]),
+    db.prepare("SELECT session_id, path, mtime, size, parser_version FROM sessions").all().map((r) => [r.path, r]),
   );
   const scanned = new Set(files.map((f) => f.path));
   let parsed = 0;
@@ -161,7 +167,12 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
 
   for (const file of files) {
     const prev = existing.get(file.path);
-    if (prev && Number(prev.mtime) === Number(file.mtime) && Number(prev.size) === Number(file.size)) {
+    if (
+      prev &&
+      Number(prev.mtime) === Number(file.mtime) &&
+      Number(prev.size) === Number(file.size) &&
+      Number(prev.parser_version) === PARSER_VERSION
+    ) {
       skipped += 1;
       continue;
     }
@@ -193,14 +204,15 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
     db.prepare(
       `INSERT INTO sessions (
         session_id, run_id, parent_session_id, parent_run_id, path, source, mtime, size,
-        started_at, ended_at, cached_at, models_json, cost_usd, input_tokens, output_tokens,
+        started_at, ended_at, cached_at, parser_version, models_json, cost_usd, input_tokens, output_tokens,
         turns, tool_calls, errors, item_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET
         run_id=excluded.run_id, parent_session_id=excluded.parent_session_id,
         parent_run_id=excluded.parent_run_id, path=excluded.path, source=excluded.source,
         mtime=excluded.mtime, size=excluded.size, started_at=excluded.started_at,
-        ended_at=excluded.ended_at, cached_at=excluded.cached_at, models_json=excluded.models_json,
+        ended_at=excluded.ended_at, cached_at=excluded.cached_at, parser_version=excluded.parser_version,
+        models_json=excluded.models_json,
         cost_usd=excluded.cost_usd, input_tokens=excluded.input_tokens,
         output_tokens=excluded.output_tokens, turns=excluded.turns,
         tool_calls=excluded.tool_calls, errors=excluded.errors,
@@ -217,6 +229,7 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       summary.startedAt,
       summary.endedAt,
       new Date().toISOString(),
+      PARSER_VERSION,
       JSON.stringify(summary.models),
       summary.costUsd,
       result.inputTokens,

@@ -31,12 +31,14 @@ export function ratingAnchors() {
   return RATING_ANCHORS.slice();
 }
 
-/** dollars: $0.00 for zero, 4dp for sub-cent, else cents. */
+/** dollars: $0.00 for zero, more precision as the amount gets smaller. */
 export function formatUsd(value) {
   const n = Number(value) || 0;
   if (n <= 0) return "$0.00";
-  if (n < 0.01) return `$${n.toFixed(4)}`;
-  return `$${n.toFixed(2)}`;
+  if (n >= 0.01) return `$${n.toFixed(2)}`;
+  if (n >= 0.0001) return `$${n.toFixed(4)}`;
+  if (n >= 0.000001) return `$${n.toFixed(6)}`;
+  return "<$0.000001";
 }
 
 /** compact duration: seconds under a minute, whole minutes under an hour, hours. */

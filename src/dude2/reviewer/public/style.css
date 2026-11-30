@@ -103,9 +103,10 @@ button.secondary { background: var(--panel-2); color: var(--fg); }
 .annotation-pill { display: inline-flex; gap: 6px; align-items: center; border: 1px solid #2c3a53; border-radius: 999px; padding: .25rem .6rem; font-size: .76rem; color: var(--good); }
 
 #annotation-drawer {
-  position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; max-height: 78svh; overflow: auto;
-  background: #121722; border-top: 1px solid #2a3650; border-radius: 22px 22px 0 0;
-  padding: 10px 16px calc(env(safe-area-inset-bottom) + 18px); box-shadow: 0 -20px 60px rgba(0,0,0,.5);
+  position: fixed; z-index: 20; right: 0; bottom: 0; width: min(100%, 480px); max-height: 82svh; overflow: auto;
+  background: #121722; border: 1px solid #2a3650; border-right: 0; border-radius: 22px 0 0 22px;
+  padding: 10px 16px calc(env(safe-area-inset-bottom) + 18px); box-shadow: -20px 0 60px rgba(0,0,0,.5);
+  will-change: transform;
 }
 .drawer-handle { width: 46px; height: 5px; border-radius: 999px; background: #2c3852; margin: 2px auto 12px; }
 #annotation-drawer h2 { margin: 0 0 10px; font-size: 1rem; }

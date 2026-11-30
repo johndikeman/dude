@@ -55,9 +55,31 @@ export function classifyEntry(entry) {
   }
 }
 
+const MIN_PLAUSIBLE_USD_PER_TOKEN = 1e-10; // $0.0001 / 1M tokens
+const LEGACY_PER_TOKEN_SCALE = 1e6;
+
+/**
+ * cost recorded on one assistant message. pi's calculateCost divides the
+ * model rates (USD per 1M tokens) by 1e6, so the rates in models.json are
+ * per-million. the old deepseek override accidentally stored per-token rates
+ * (1.5e-7 instead of 0.15), which made every recorded cost 1e6x too small.
+ * repair only costs whose per-token rate is below any real paid model: that
+ * catches the bad legacy recordings while leaving free (0) and normal sessions
+ * untouched.
+ */
 export function costOf(message) {
   const n = Number(message?.usage?.cost?.total);
-  return Number.isFinite(n) ? n : 0;
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const u = message?.usage ?? {};
+  const tokens =
+    (Number(u.input) || 0) +
+    (Number(u.output) || 0) +
+    (Number(u.cacheRead) || 0) +
+    (Number(u.cacheWrite) || 0);
+  if (tokens > 0 && n / tokens < MIN_PLAUSIBLE_USD_PER_TOKEN) {
+    return n * LEGACY_PER_TOKEN_SCALE;
+  }
+  return n;
 }
 
 function tokensOf(message) {

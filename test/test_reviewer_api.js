@@ -210,6 +210,8 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   const juice = await (await h.req("/juice.js")).text();
   assert.match(juice, /juiceEnabled/);
   assert.match(juice, /onScreenTransition/);
+  assert.match(juice, /onAnnotationOpen[\s\S]*direction/);
+  assert.match(juice, /onAnnotationClose/);
   const css = await (await h.req("/style.css")).text();
   // horizontal swipes must stay ours; without this mobile browsers eat them
   assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);

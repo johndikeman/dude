@@ -95,6 +95,12 @@ test("sessionSummary and helpers", () => {
   assert.equal(summary.durationMs, 6000);
   assert.equal(costOf({ usage: { cost: { total: 0.5 } } }), 0.5);
   assert.equal(costOf({}), 0);
+  // realistic per-token cost is left alone
+  assert.equal(costOf({ usage: { input: 10, output: 10, cost: { total: 0.000003 } } }), 0.000003);
+  // legacy deepseek recordings used per-token rates, so pi made them 1e6x too small
+  assert.equal(costOf({ usage: { input: 1000, cost: { total: 1e-10 } } }), 0.0001);
+  // free models stay free
+  assert.equal(costOf({ usage: { input: 1000, cost: { total: 0 } } }), 0);
   assert.deepEqual(modelsOf([]), ["unknown"]);
   assert.equal(truncatePreview("abc", 3), "abc");
   assert.equal(truncatePreview("abcd", 3), "ab…");
