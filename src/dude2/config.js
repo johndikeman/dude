@@ -75,6 +75,9 @@ export function loadConfig(env = process.env) {
     fallbackModel: env.DUDE2_FALLBACK_MODEL || "openrouter/free",
     fallbackModelProvider: env.DUDE2_FALLBACK_MODEL_PROVIDER || "openrouter",
     maxConcurrentRuns: positiveInt(env.DUDE2_MAX_CONCURRENT_RUNS, 3),
+    // how many times a lock-skipped (exit 75) queue entry is requeued before
+    // the dispatcher gives up and marks it complete with a failure result.
+    maxQueueRetries: positiveInt(env.DUDE2_MAX_QUEUE_RETRIES, 5),
     maxRuntimeMs: nonNegativeInt(env.DUDE2_MAX_RUNTIME_MS, 4 * 60 * 60 * 1000),
     discordToken: env.DUDE2_DISCORD_TOKEN || null,
     notifyChannelId: env.DUDE2_NOTIFY_CHANNEL_ID || env.DUDE_NOTIFY_CHANNEL_ID || null,
