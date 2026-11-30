@@ -70,6 +70,22 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
     client,
     /** recorded messages (e2e/stub use) */
     messages,
+    /**
+     * create a self-contained thread under a channel, seeded with an initial
+     * message (the starter message is what the thread hangs off). used by
+     * the dispatcher to give engineering runs one home instead of posting
+     * into the general channel.
+     */
+    createThread: async ({ parentChannelId, name, initialMessage }) => {
+      const parent = await client.channels.fetch(parentChannelId);
+      if (!parent?.send) throw new Error(`cannot create thread: channel ${parentChannelId} is not sendable`);
+      const starter = await parent.send(initialMessage || name || "engineering run");
+      const thread = await starter.startThread({
+        name: String(name || threadName(initialMessage)).slice(0, 100),
+        reason: "self-contained engineering run thread",
+      });
+      return { channelId: thread.id, parentChannelId, messageId: starter.id };
+    },
     /** send a reply into a channel/thread on behalf of a run */
     sendReply: async ({ channelId, text }) => {
       const channel = await client.channels.fetch(channelId);
