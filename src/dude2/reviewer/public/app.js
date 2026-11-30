@@ -9,6 +9,8 @@ import {
   ITEM_TAGS,
   itemTitle,
   swipeDecision,
+  progressLabel,
+  resumeIndex,
 } from "./shared.js";
 import {
   initJuice,
@@ -34,6 +36,9 @@ const state = {
   drawerTags: new Set(),
   token: localStorage.getItem("review_token") ?? null,
 };
+
+let progressTimer = null;
+let pendingProgress = null;
 
 function escapeHtml(s) {
   return String(s ?? "")
@@ -80,6 +85,8 @@ function rowFor(session, isChild = false) {
   const v1 = session.source === "v1" ? chip("v1", "v1") : "";
   const model = session.models?.[0] ?? "unknown";
   const name = session.runId || session.sessionId;
+  const progress = session.progress ?? { total: session.itemCount ?? 0 };
+  const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
   return `
     <div class="session-row ${isChild ? "child" : ""}" data-id="${escapeHtml(session.sessionId)}">
       <div class="session-name">${escapeHtml(name)}</div>
@@ -89,6 +96,12 @@ function rowFor(session, isChild = false) {
           Date.parse(session.endedAt ?? 0) - Date.parse(session.startedAt ?? 0) || 0,
         ))}
         ${session.turns} turns · ${session.toolCalls} tools${session.errors ? ` · ${session.errors} errors` : ""}
+      </div>
+      <div class="session-progress" aria-label="reading progress">
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+          <span style="width:${percent}%"></span>
+        </div>
+        <span class="progress-label">${escapeHtml(progressLabel(progress))}</span>
       </div>
     </div>`;
 }
@@ -179,7 +192,12 @@ function annotationPill(item) {
   return `<span class="annotation-pill">✓ ${escapeHtml(bits.join(" · "))}</span>`;
 }
 
-function renderCards() {
+function scrollToCard(index) {
+  const card = $("card-track").querySelector(`[data-index="${index}"]`);
+  if (card) card.scrollIntoView({ block: "start" });
+}
+
+function renderCards(preservePosition = false) {
   const track = $("card-track");
   track.innerHTML = state.items
     .map((item, i) => {
@@ -214,6 +232,7 @@ function renderCards() {
         const idx = Number(e.target.dataset.index);
         if (idx !== state.activeIndex) state.activeIndex = idx;
         $("card-index").textContent = `${idx + 1} / ${state.items.length}`;
+        queueProgress(idx);
         const item = state.items[idx];
         onCardActive(e.target);
         if (item) {
@@ -226,6 +245,44 @@ function renderCards() {
     { root: track, threshold: 0.6 },
   );
   for (const card of track.querySelectorAll(".card")) state.observer.observe(card);
+  if (preservePosition) {
+    requestAnimationFrame(() => {
+      scrollToCard(state.activeIndex);
+      $("card-index").textContent = `${state.activeIndex + 1} / ${state.items.length}`;
+    });
+  }
+}
+
+function queueProgress(index) {
+  const item = state.items[index];
+  if (!state.current || !item) return;
+  const current = state.current.progress ?? {};
+  if (current.index === index && current.itemId === item.id) return;
+  pendingProgress = { index, itemId: item.id };
+  clearTimeout(progressTimer);
+  progressTimer = setTimeout(() => {
+    flushProgress();
+  }, 600);
+}
+
+async function flushProgress() {
+  clearTimeout(progressTimer);
+  progressTimer = null;
+  const pending = pendingProgress;
+  pendingProgress = null;
+  const session = state.current;
+  if (!pending || !session) return;
+  try {
+    const { session: updated } = await api(
+      `/api/sessions/${encodeURIComponent(session.sessionId)}/progress`,
+      { method: "POST", body: JSON.stringify(pending) },
+    );
+    if (state.current?.sessionId === updated.sessionId) state.current = { ...state.current, ...updated };
+    const idx = state.sessions.findIndex((s) => s.sessionId === updated.sessionId);
+    if (idx >= 0) state.sessions[idx] = { ...state.sessions[idx], ...updated };
+  } catch {
+    /* progress is best-effort; never block review */
+  }
 }
 
 async function loadFull(itemId, btn) {
@@ -234,7 +291,7 @@ async function loadFull(itemId, btn) {
     const idx = state.items.findIndex((i) => i.id === itemId);
     if (idx >= 0) {
       state.items[idx] = { ...state.items[idx], ...item };
-      renderCards();
+      renderCards(true);
     }
   } catch (e) {
     btn.textContent = "failed to load";
@@ -338,7 +395,7 @@ async function saveDrawer() {
     const idx = state.items.findIndex((i) => i.id === item.id);
     if (idx >= 0) state.items[idx] = { ...state.items[idx], annotation: updated.annotation };
     closeDrawer();
-    renderCards();
+    renderCards(true);
     toast("annotation saved");
   } catch (e) {
     toast("save failed");
@@ -347,9 +404,10 @@ async function saveDrawer() {
 
 async function openSession(sessionId) {
   const { session, items } = await api(`/api/sessions/${encodeURIComponent(sessionId)}`);
+  const resume = resumeIndex(items, session.progress);
   state.current = session;
   state.items = items;
-  state.activeIndex = 0;
+  state.activeIndex = resume;
   state.lastCost = 0;
   $("session-title").textContent = session.runId || session.sessionId;
   $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}`;
@@ -357,8 +415,12 @@ async function openSession(sessionId) {
   showScreen("review", "forward");
   renderSessionRating();
   renderCards();
-  $("card-track").scrollTop = 0;
-  $("card-track").focus({ preventScroll: true });
+  if (items.length) $("card-index").textContent = `${resume + 1} / ${items.length}`;
+  // wait a frame so the cards are laid out before jumping to the saved turn
+  requestAnimationFrame(() => {
+    scrollToCard(resume);
+    $("card-track").focus({ preventScroll: true });
+  });
 }
 
 function showScreen(name, direction = "forward") {
@@ -375,8 +437,9 @@ function showScreen(name, direction = "forward") {
   }
 }
 
-function backToList() {
+async function backToList() {
   closeDrawer();
+  await flushProgress();
   showScreen("list", "back");
   loadList().catch(() => toast("refresh failed"));
 }
@@ -455,6 +518,10 @@ function wireChrome() {
 initJuice();
 wireChrome();
 wireGestures();
+window.addEventListener("pagehide", () => flushProgress());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushProgress();
+});
 loadList().catch((e) => {
   $("session-list").innerHTML = `<p class="muted">could not load sessions: ${escapeHtml(e.message)}</p>`;
 });

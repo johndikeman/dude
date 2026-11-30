@@ -16,6 +16,7 @@ import {
   getSession,
   annotateSession,
   annotateItem,
+  saveProgress,
   buildTree,
   stats,
   mirrorToRunLogs,
@@ -57,6 +58,15 @@ test("sync parses, caches, skips unchanged, updates changed, prunes deleted", (t
   assert.equal(sessions[0].source, "dude2");
   assert.deepEqual(sessions[0].models, ["test/model-a"]);
   assert.ok(Math.abs(sessions[0].costUsd - 0.02) < 1e-9);
+  assert.equal(sessions[0].itemCount, 4);
+  assert.deepEqual(sessions[0].progress, {
+    index: null,
+    itemId: null,
+    maxIndex: null,
+    total: 4,
+    percent: 0,
+    updatedAt: null,
+  });
 
   const second = syncSessions(cfg, db);
   assert.equal(second.parsed, 0);
@@ -200,4 +210,37 @@ test("mirrorToRunLogs is best-effort and updates a matching run", (t) => {
   assert.equal(row.annotation, "mirror me");
   // missing log db never throws
   assert.equal(mirrorToRunLogs({ logIndexDb: path.join(t.name, "nope", "x.db") }, s), false);
+});
+
+test("progress saves resume position + monotonic meter, survives re-sync", (t) => {
+  const { cfg } = fresh(t);
+  const db = openReviewDb(cfg);
+  const file = putSession(cfg, "run-1", "sess-happy", fixture("happy-session.jsonl"));
+  syncSessions(cfg, db);
+
+  const saved = saveProgress(db, "sess-happy", { index: 2, itemId: "a1:2" });
+  assert.equal(saved.progress.index, 2);
+  assert.equal(saved.progress.itemId, "a1:2");
+  assert.equal(saved.progress.maxIndex, 2);
+  assert.equal(saved.progress.total, 4);
+  assert.equal(saved.progress.percent, 75);
+
+  // swiping back changes the resume point but not the progress meter
+  const back = saveProgress(db, "sess-happy", { index: 1, itemId: "a1" });
+  assert.equal(back.progress.index, 1);
+  assert.equal(back.progress.maxIndex, 2);
+  assert.equal(back.progress.percent, 75);
+
+  // index out of range is clamped to the current item count
+  assert.equal(saveProgress(db, "sess-happy", { index: 99 }).progress.index, 3);
+  assert.throws(() => saveProgress(db, "sess-happy", { index: -1 }), RangeError);
+  assert.equal(saveProgress(db, "nope", { index: 0 }), null);
+
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(file, later, later);
+  syncSessions(cfg, db);
+  const got = getSession(db, "sess-happy");
+  assert.equal(got.session.progress.index, 3);
+  assert.equal(got.session.progress.maxIndex, 3);
+  assert.equal(got.session.itemCount, 4);
 });

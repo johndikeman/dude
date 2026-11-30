@@ -57,6 +57,9 @@ test("GET /api/sessions: list metadata, search, needs-review", async (t) => {
   assert.equal(s.errors, 0);
   assert.equal(s.rating, null);
   assert.equal(s.reviewed, false);
+  assert.equal(s.itemCount, 4);
+  assert.equal(s.progress.total, 4);
+  assert.equal(s.progress.percent, 0);
 
   assert.equal((await (await h.req("/api/sessions?q=model-a")).json()).sessions.length, 1);
   assert.equal((await (await h.req("/api/sessions?q=nope")).json()).sessions.length, 0);
@@ -105,6 +108,40 @@ test("mark reviewed with no score leaves rating null", async (t) => {
   const { session } = await (await h.req("/api/sessions/sess-happy")).json();
   assert.equal(session.rating, null);
   assert.equal(session.reviewed, true);
+});
+
+test("progress endpoint: save, resume point, clamp, bad input, 404", async (t) => {
+  const h = await harness(t);
+  let res = await h.req("/api/sessions/sess-happy/progress", {
+    method: "POST",
+    body: JSON.stringify({ index: 2, itemId: "a1:2" }),
+  });
+  assert.equal(res.status, 200);
+  let { session } = await res.json();
+  assert.equal(session.progress.index, 2);
+  assert.equal(session.progress.itemId, "a1:2");
+  assert.equal(session.progress.maxIndex, 2);
+  assert.equal(session.progress.percent, 75);
+
+  const list = await (await h.req("/api/sessions")).json();
+  assert.equal(list.sessions[0].progress.index, 2);
+  assert.equal(list.sessions[0].progress.percent, 75);
+
+  res = await h.req("/api/sessions/sess-happy/progress", {
+    method: "POST",
+    body: JSON.stringify({ index: 99 }),
+  });
+  session = (await res.json()).session;
+  assert.equal(session.progress.index, 3);
+
+  for (const body of [{}, { index: -1 }, { index: "abc" }]) {
+    res = await h.req("/api/sessions/sess-happy/progress", { method: "POST", body: JSON.stringify(body) });
+    assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  assert.equal(
+    (await h.req("/api/sessions/nope/progress", { method: "POST", body: JSON.stringify({ index: 0 }) })).status,
+    404,
+  );
 });
 
 test("item annotation rating+tags+note persists; unknown tags filtered", async (t) => {
@@ -176,9 +213,12 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   const css = await (await h.req("/style.css")).text();
   // horizontal swipes must stay ours; without this mobile browsers eat them
   assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);
+  assert.match(css, /\.progress-track/);
   const appjs = await (await h.req("/app.js")).text();
   assert.match(appjs, /setPointerCapture/);
   assert.match(appjs, /pointercancel/);
+  assert.match(appjs, /\/progress/);
+  assert.match(appjs, /resumeIndex/);
   const gsap = await (await h.req("/vendor/gsap.min.js")).text();
   assert.match(gsap.slice(0, 400), /GSAP 3\.13\.0/);
   assert.match(gsap.slice(0, 400), /license/i);

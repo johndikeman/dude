@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import { DatabaseSync } from "node:sqlite";
 import { parseSession, sessionSummary } from "./parse.js";
+import { progressPercent } from "./shared.js";
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -31,6 +32,11 @@ CREATE TABLE IF NOT EXISTS sessions (
   turns INTEGER NOT NULL DEFAULT 0,
   tool_calls INTEGER NOT NULL DEFAULT 0,
   errors INTEGER NOT NULL DEFAULT 0,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  progress_index INTEGER,
+  progress_item_id TEXT,
+  progress_max_index INTEGER,
+  progress_updated_at TEXT,
   rating INTEGER,
   notes TEXT,
   reviewed_at TEXT
@@ -72,6 +78,19 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = (file) => new DatabaseS
   db.exec(SCHEMA);
   ensureColumn(db, "sessions", "source", "source TEXT NOT NULL DEFAULT 'dude2'");
   ensureColumn(db, "sessions", "parent_run_id", "parent_run_id TEXT");
+  ensureColumn(db, "sessions", "item_count", "item_count INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "sessions", "progress_index", "progress_index INTEGER");
+  ensureColumn(db, "sessions", "progress_item_id", "progress_item_id TEXT");
+  ensureColumn(db, "sessions", "progress_max_index", "progress_max_index INTEGER");
+  ensureColumn(db, "sessions", "progress_updated_at", "progress_updated_at TEXT");
+  // one-time backfill for dbs created before item_count existed
+  db.exec(
+    `UPDATE sessions SET item_count = (
+       SELECT COUNT(*) FROM items WHERE items.session_id = sessions.session_id
+     ) WHERE item_count = 0 AND EXISTS (
+       SELECT 1 FROM items WHERE items.session_id = sessions.session_id
+     )`,
+  );
   return db;
 }
 
@@ -175,8 +194,8 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       `INSERT INTO sessions (
         session_id, run_id, parent_session_id, parent_run_id, path, source, mtime, size,
         started_at, ended_at, cached_at, models_json, cost_usd, input_tokens, output_tokens,
-        turns, tool_calls, errors
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        turns, tool_calls, errors, item_count
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET
         run_id=excluded.run_id, parent_session_id=excluded.parent_session_id,
         parent_run_id=excluded.parent_run_id, path=excluded.path, source=excluded.source,
@@ -184,7 +203,8 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
         ended_at=excluded.ended_at, cached_at=excluded.cached_at, models_json=excluded.models_json,
         cost_usd=excluded.cost_usd, input_tokens=excluded.input_tokens,
         output_tokens=excluded.output_tokens, turns=excluded.turns,
-        tool_calls=excluded.tool_calls, errors=excluded.errors`,
+        tool_calls=excluded.tool_calls, errors=excluded.errors,
+        item_count=excluded.item_count`,
     ).run(
       result.sessionId,
       file.runId,
@@ -204,6 +224,7 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       summary.turns,
       summary.toolCalls,
       summary.errors,
+      result.items.length,
     );
     db.prepare("DELETE FROM items WHERE session_id = ?").run(result.sessionId);
     const insert = db.prepare(
@@ -238,6 +259,22 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
   return { parsed, skipped, pruned, total: files.length };
 }
 
+export function progressOf(row, total = row?.item_count ?? 0) {
+  const count = Math.max(0, Number(total) || 0);
+  const rawIndex = Number.isInteger(row?.progress_index) ? row.progress_index : null;
+  const rawMax = Number.isInteger(row?.progress_max_index) ? row.progress_max_index : null;
+  const index = rawIndex == null ? null : Math.max(0, Math.min(rawIndex, Math.max(0, count - 1)));
+  const maxIndex = rawMax == null ? index : Math.max(index ?? 0, Math.min(rawMax, Math.max(0, count - 1)));
+  return {
+    index,
+    itemId: row?.progress_item_id ?? null,
+    maxIndex,
+    total: count,
+    percent: progressPercent({ index, maxIndex, total: count }),
+    updatedAt: row?.progress_updated_at ?? null,
+  };
+}
+
 function shapeSession(row) {
   if (!row) return null;
   return {
@@ -259,6 +296,8 @@ function shapeSession(row) {
     turns: row.turns,
     toolCalls: row.tool_calls,
     errors: row.errors,
+    itemCount: row.item_count ?? 0,
+    progress: progressOf(row),
     rating: row.rating,
     notes: row.notes,
     reviewedAt: row.reviewed_at,
@@ -371,6 +410,32 @@ export function annotateSession(db, sessionId, { rating, notes, reviewed } = {},
   const shaped = shapeSession(db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId));
   if (cfg) mirrorToRunLogs(cfg, shaped, { openDb });
   return shaped;
+}
+
+/**
+ * remember where the reviewer left off. `max_index` is monotonic and drives
+ * the progress meter (how far through the session john has read); `index` is
+ * the exact card to resume on, so swiping back is honoured on reopen.
+ */
+export function saveProgress(db, sessionId, { index, itemId } = {}) {
+  const session = db.prepare("SELECT item_count FROM sessions WHERE session_id = ?").get(sessionId);
+  if (!session) return null;
+  const total = Number(session.item_count) || 0;
+  const n = Number(index);
+  if (!Number.isInteger(n) || n < 0) throw new RangeError("progress index must be a non-negative integer");
+  if (itemId != null && (typeof itemId !== "string" || itemId.length > 500)) {
+    throw new RangeError("progress itemId must be a short string");
+  }
+  const clamped = total > 0 ? Math.min(n, total - 1) : 0;
+  db.prepare(
+    `UPDATE sessions SET
+       progress_index = ?,
+       progress_item_id = ?,
+       progress_max_index = MAX(COALESCE(progress_max_index, -1), ?),
+       progress_updated_at = ?
+     WHERE session_id = ?`,
+  ).run(clamped, itemId ?? null, clamped, new Date().toISOString(), sessionId);
+  return shapeSession(db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId));
 }
 
 const ALLOWED_TAGS = new Set(["good", "wrong", "waste", "unsafe", "slow", "needs_context"]);
