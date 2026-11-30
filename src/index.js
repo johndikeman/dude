@@ -177,6 +177,20 @@ let interruptHandled = false;
 // in runCycle, disarmed by releaseLockAndStopCap() on run end
 let stopRuntimeCap = null;
 
+/**
+ * how long a spawned dude2 run (DUDE2_RUN_ID set) waits for the parent's
+ * agent lock before giving up (exit 75 -> dispatcher requeues). spawned runs
+ * are launched while the parent orchestrator still holds the lock, so an
+ * instant exit would silently drop the stage (incident 2026-11-29: the
+ * testing-design stage run exited 75 during the gather run's final seconds).
+ */
+function lockWaitMs() {
+  if (!process.env.DUDE2_RUN_ID) return 0;
+  const raw = process.env.DUDE2_LOCK_WAIT_MS;
+  const parsed = raw == null || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 120_000;
+}
+
 /** end-of-run lock release that also disarms the wall-clock cap */
 function releaseLockAndStopCap() {
   if (stopRuntimeCap) {
@@ -508,7 +522,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
     process.argv.includes("--cron") ||
     process.argv.includes("--run");
   if (isOneShotRun) {
-    acquireLockOrExit({ log });
+    acquireLockOrExit({ log, waitMs: lockWaitMs() });
   } else if (!acquireLock()) {
     const holder = readLock();
     log(

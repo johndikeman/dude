@@ -118,20 +118,42 @@ export function releaseLock(file = defaultLockFile()) {
 }
 
 /**
- * convenience for --once style invocations: acquire, and if busy log +
- * exit 75 so upstream runners know to retry later rather than treat it
- * as a failure. registers an exit hook so the lock is always released
- * when the process dies.
+ * convenience for --once style invocations: acquire, and if busy either wait
+ * (waitMs > 0) or log + exit 75 so upstream runners know to retry later rather
+ * than treat it as a failure. registers an exit hook so the lock is always
+ * released when the process dies.
+ *
+ * spawned dude2 runs (DUDE2_RUN_ID set) pass a waitMs because they are
+ * launched by a parent agent that still holds the lock — exiting 75 instantly
+ * would mark the child's queue entry done and silently drop the stage. waiting
+ * lets the child start as soon as the parent releases.
  */
-export function acquireLockOrExit({ purpose = null, log = console.error, file = defaultLockFile() } = {}) {
-  const lock = acquireLock({ purpose, file });
-  if (lock) {
-    process.on("exit", () => releaseLock(file));
-    return lock;
+export function acquireLockOrExit({
+  purpose = null,
+  log = console.error,
+  file = defaultLockFile(),
+  waitMs = 0,
+  pollMs = 1000,
+} = {}) {
+  const deadline = Date.now() + Math.max(0, waitMs);
+  for (;;) {
+    const lock = acquireLock({ purpose, file });
+    if (lock) {
+      process.on("exit", () => releaseLock(file));
+      return lock;
+    }
+    const holder = readLock(file);
+    if (Date.now() >= deadline) {
+      log(
+        `agent lock held (pid ${holder?.pid ?? "?"}, started ${holder?.startedAt ?? "?"}); skipping this run (${LOCK_SKIPPED_EXIT_CODE})`,
+      );
+      process.exit(LOCK_SKIPPED_EXIT_CODE);
+    }
+    log(
+      `agent lock held (pid ${holder?.pid ?? "?"}, started ${holder?.startedAt ?? "?"}); waiting up to ${Math.max(0, deadline - Date.now())}ms for it to clear`,
+    );
+    // synchronous sleep: this helper is called from the sync part of
+    // runCycle before the async session work begins, so we cannot await.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(pollMs, Math.max(0, deadline - Date.now())));
   }
-  const holder = readLock(file);
-  log(
-    `agent lock held (pid ${holder?.pid ?? "?"}, started ${holder?.startedAt ?? "?"}); skipping this run (${LOCK_SKIPPED_EXIT_CODE})`,
-  );
-  process.exit(LOCK_SKIPPED_EXIT_CODE);
 }

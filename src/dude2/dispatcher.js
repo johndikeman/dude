@@ -56,6 +56,7 @@ import {
 import { buildRunInvocation } from "./run-executor.js";
 import { startPresenceCycler } from "./presence.js";
 import { pollWatchFiles, rebaselineWatchFiles } from "./file-watcher.js";
+import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
 import {
   openLogIndex,
   appendEntry,
@@ -256,18 +257,35 @@ export function createDispatcher({
       if (!child || child.finished) continue;
       if (child.exitCode !== null || child.signalCode) {
         child.finished = true;
-        markExited(config.agentsStateFile, runId, child.exitCode ?? 1);
-        complete(db, Number(queueId), `run ${runId} exited ${child.exitCode ?? "signal " + child.signalCode}`);
-        recordRunEnd(config, logIndex, { runId, exitCode: child.exitCode ?? 1 });
+        const exitCode = child.exitCode ?? 1;
+        markExited(config.agentsStateFile, runId, exitCode);
+        if (exitCode === LOCK_SKIPPED_EXIT_CODE) {
+          // the child was skipped because another run held the agent lock
+          // (spawn_run races the parent orchestrator's own lock). this is a
+          // TEMPORARY condition, not a failure: put the entry back so the
+          // next tick retries once the parent has released the lock. cap the
+          // retries so a permanently-blocked entry fails loudly instead of
+          // spinning forever.
+          const retries = requeue(db, Number(queueId), `run ${runId} skipped: agent lock held (exit ${exitCode})`);
+          if (retries > config.maxQueueRetries) {
+            complete(db, Number(queueId), `run ${runId} exited ${exitCode} after ${retries} retries (agent lock)`);
+            log("dispatcher", `run ${runId} still lock-skipped after ${retries} retries; giving up on queue #${queueId}`);
+          } else {
+            log("dispatcher", `run ${runId} lock-skipped (exit ${exitCode}); requeued #${queueId} (retry ${retries}/${config.maxQueueRetries})`);
+          }
+        } else {
+          complete(db, Number(queueId), `run ${runId} exited ${exitCode}`);
+        }
+        recordRunEnd(config, logIndex, { runId, exitCode });
         recordSessionRefFromDir(config, logIndex, runId);
-        if (config.fileWatchEnabled && child.exitCode === 0) {
+        if (config.fileWatchEnabled && exitCode === 0) {
           const keys = rebaselineWatchFiles({ cfg: config });
           if (keys.length) log("file-watch", `re-baselined ${keys.join(", ")} after clean run ${runId}`);
         }
         typingByQueue[queueId]?.();
         delete typingByQueue[queueId];
         delete runsByQueue[queueId];
-        log("dispatcher", `run ${runId} finished (exit ${child.exitCode ?? child.signalCode})`);
+        log("dispatcher", `run ${runId} finished (exit ${exitCode})`);
       }
     }
     pruneFinished(config.agentsStateFile);
