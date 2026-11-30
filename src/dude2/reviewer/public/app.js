@@ -17,6 +17,7 @@ import {
   onListReveal,
   onCardActive,
   onAnnotationOpen,
+  onAnnotationClose,
   onScreenTransition,
   onSessionRated,
   onCostTick,
@@ -32,6 +33,7 @@ const state = {
   items: [],
   activeIndex: 0,
   drawerItem: null,
+  drawerDirection: "right",
   drawerRating: null,
   drawerTags: new Set(),
   token: localStorage.getItem("review_token") ?? null,
@@ -333,10 +335,11 @@ async function rateSession(rating, reviewed = false) {
   }
 }
 
-function openDrawer(index) {
+function openDrawer(index, { direction = "right" } = {}) {
   const item = state.items[index];
   if (!item) return;
   state.drawerItem = item;
+  state.drawerDirection = direction === "left" ? "left" : "right";
   const a = item.annotation ?? {};
   state.drawerRating = a.rating ?? null;
   state.drawerTags = new Set(a.tags ?? []);
@@ -367,14 +370,18 @@ function openDrawer(index) {
   const drawer = $("annotation-drawer");
   drawer.classList.remove("hidden");
   drawer.setAttribute("aria-hidden", "false");
-  onAnnotationOpen(drawer);
+  onAnnotationOpen(drawer, { direction: state.drawerDirection });
 }
 
-function closeDrawer() {
+function closeDrawer(direction = state.drawerDirection, { immediate = false } = {}) {
   const drawer = $("annotation-drawer");
-  drawer.classList.add("hidden");
-  drawer.setAttribute("aria-hidden", "true");
+  const hide = () => {
+    drawer.classList.add("hidden");
+    drawer.setAttribute("aria-hidden", "true");
+  };
   state.drawerItem = null;
+  if (immediate) return hide();
+  onAnnotationClose(drawer, { direction, onComplete: hide });
 }
 
 async function saveDrawer() {
@@ -438,7 +445,7 @@ function showScreen(name, direction = "forward") {
 }
 
 async function backToList() {
-  closeDrawer();
+  closeDrawer(state.drawerDirection, { immediate: true });
   await flushProgress();
   showScreen("list", "back");
   loadList().catch(() => toast("refresh failed"));
@@ -461,7 +468,9 @@ function wireGestures() {
     pointerId = null;
     if (!p) return;
     const decision = swipeDecision({ dx: p.x - s.x, dy: p.y - s.y });
-    if (decision === "annotate") openDrawer(s.index ?? state.activeIndex);
+    if (decision === "annotate") {
+      openDrawer(s.index ?? state.activeIndex, { direction: p.x >= s.x ? "right" : "left" });
+    }
     else if (decision === "back") backToList();
   };
 
@@ -493,7 +502,7 @@ function wireGestures() {
     if (e.key === "Escape") return closeDrawer();
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      return openDrawer(state.activeIndex);
+      return openDrawer(state.activeIndex, { direction: "right" });
     }
     if (e.key === "ArrowLeft") {
       e.preventDefault();

@@ -73,6 +73,12 @@ test("sync parses, caches, skips unchanged, updates changed, prunes deleted", (t
   assert.equal(second.skipped, 1);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM items").get().n, 4);
 
+  // parser-version bump forces a re-parse of unchanged files (cost repair)
+  db.prepare("UPDATE sessions SET parser_version = 0, cost_usd = 1e-6").run();
+  const versioned = syncSessions(cfg, db);
+  assert.equal(versioned.parsed, 1);
+  assert.ok(Math.abs(listSessions(db)[0].costUsd - 0.02) < 1e-9);
+
   // touch the file: re-parsed
   const later = new Date(Date.now() + 5000);
   fs.utimesSync(file, later, later);

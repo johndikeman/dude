@@ -18,10 +18,12 @@ import {
   resumeIndex,
 } from "../src/dude2/reviewer/shared.js";
 
-test("formatUsd: zero, cents, sub-cent", () => {
+test("formatUsd: zero, cents, sub-cent, micro-cent", () => {
   assert.equal(formatUsd(0), "$0.00");
   assert.equal(formatUsd(0.42), "$0.42");
   assert.equal(formatUsd(0.0042), "$0.0042");
+  assert.equal(formatUsd(0.0000042), "$0.000004");
+  assert.equal(formatUsd(0.000000042), "<$0.000001");
   assert.equal(formatUsd(null), "$0.00");
 });
 
