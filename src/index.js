@@ -8,6 +8,7 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
 import fs from "fs";
 import path from "path";
 import stripAnsi from "strip-ansi";
+import { isDudeTrigger } from "./discord-trigger.js";
 import { startTypingLoop } from "./typing.js";
 import {
   acquireScheduledPresence,
@@ -461,12 +462,20 @@ async function handleMessage(message) {
   // or if user directly tagged the bot (works in DMs too)
   const taggedBotDirectly = message.mentions.has(client.user.id);
 
-  const repliedToBot = referencedMessage?.author?.bot === true;
+  // only a reply to THIS bot counts. the old `author.bot` check fired on
+  // replies to dude2 (or any other bot) in shared channels, so dude1 kept
+  // answering messages meant for dude2.
+  const repliedToBot = referencedMessage?.author?.id === client.user?.id;
   const isDM = !message.guild;
 
   // Trigger on a reply to one of the bot's messages, a direct tag,
   // or any non-bot DM.
-  if (!repliedToBot && !taggedBotDirectly && !isDM) {
+  if (!isDudeTrigger({
+    referencedAuthorId: referencedMessage?.author?.id ?? null,
+    selfId: client.user?.id ?? null,
+    mentionedSelf: taggedBotDirectly,
+    isDm: isDM,
+  })) {
     log(
       `ignoring message ${message.id}: repliedToBot=${repliedToBot} taggedBot=${taggedBotDirectly}`,
     );

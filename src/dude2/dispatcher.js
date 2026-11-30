@@ -192,6 +192,81 @@ export function ingestFileDrop(db, filePath) {
 }
 
 /**
+ * which self-contained discord thread an engineering run belongs to.
+ * engineering pipeline runs (purpose eng-orchestrator) get one thread per
+ * project; supervisor runs without a project share the "engineering" thread.
+ * non-engineering entries return null (they keep the old behavior).
+ */
+export function engineeringThreadKey(entry) {
+  if (!entry) return null;
+  const context = entry.context || "";
+  const isEng = entry.type === "purpose" && /^purpose:\s*eng-orchestrator\b/m.test(context);
+  if (!isEng) return null;
+  const project =
+    /^project=([^\s]+)/m.exec(context)?.[1] ||
+    /^project:\s*([^\s]+)/m.exec(context)?.[1] ||
+    null;
+  return project ? `project:${project}` : "engineering";
+}
+
+/** read/write the engineering thread registry (key -> discord channel id). */
+export function readEngineeringThreads(file, fsMod = fs) {
+  try {
+    const parsed = JSON.parse(fsMod.readFileSync(file, "utf8"));
+    return parsed?.threads ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeEngineeringThreads(file, threads, fsMod = fs) {
+  fsMod.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fsMod.writeFileSync(tmp, JSON.stringify({ threads }, null, 2));
+  fsMod.renameSync(tmp, file);
+}
+
+/**
+ * make sure an engineering entry has a thread channelId before spawn. creates
+ * (and seeds) the thread on first use, then reuses it for every later stage.
+ * best-effort: a missing gateway/permission must never block the run (it just
+ * falls back to the configured notify channel, as before).
+ */
+export async function prepareEngineeringThread(entry, { config, gateway, fsMod = fs }) {
+  const key = engineeringThreadKey(entry);
+  if (!key) return entry;
+  const file = config.engThreadsFile;
+  if (!file) return entry;
+
+  const threads = readEngineeringThreads(file, fsMod);
+  if (threads[key]?.channelId) return { ...entry, channelId: threads[key].channelId };
+
+  const parentChannelId = config.notifyChannelId || entry.channelId || null;
+  if (!parentChannelId || !gateway?.createThread) return entry;
+
+  const label = key.startsWith("project:") ? key.slice("project:".length) : "engineering";
+  const name = `dude eng: ${label}`;
+  const initialMessage = key.startsWith("project:")
+    ? `### dude engineering: **${label}**\nthis thread collects every run in the \`${label}\` engineering pipeline (gather -> testing-design -> implement -> test).`
+    : `### dude engineering\nthis thread collects engineering supervisor runs and their dispatches.`;
+
+  try {
+    const created = await gateway.createThread({ parentChannelId, name, initialMessage });
+    if (!created?.channelId) return entry;
+    threads[key] = {
+      channelId: created.channelId,
+      parentChannelId,
+      name,
+      createdAt: new Date().toISOString(),
+    };
+    writeEngineeringThreads(file, threads, fsMod);
+    return { ...entry, channelId: created.channelId };
+  } catch {
+    return entry;
+  }
+}
+
+/**
  * the dispatcher core. wires queue -> registry -> spawn, with injectable
  * gateway + spawner so e2e runs it against mocks.
  */
@@ -247,10 +322,13 @@ export function createDispatcher({
     return { runId, child };
   }
 
-  function drainOne() {
+  async function drainOne() {
     const entry = claimNext(db);
     if (!entry) return false;
-    const spawned = spawnRun(entry);
+    // engineering runs get a stable, self-contained thread per project. this
+    // is async (discord thread creation), so the tick/reap loop awaits it.
+    const prepared = await prepareEngineeringThread(entry, { config, gateway });
+    const spawned = spawnRun(prepared);
     if (!spawned) {
       // cap hit: put it back for the next tick (not lost, just deferred)
       requeue(db, entry.id);
@@ -485,15 +563,18 @@ if (isMain) {
 
   const dispatcher = createDispatcher({ config: cfg, db, gateway });
 
+  let tickBusy = false;
   const tick = () => {
-    reapAndDrain();
+    if (tickBusy) return;
+    tickBusy = true;
+    void reapAndDrain().finally(() => { tickBusy = false; });
   };
-  function reapAndDrain() {
+  async function reapAndDrain() {
     dispatcher.reapFinished();
     dispatcher.reapReplies();
     dispatcher.reapPresence();
     // keep draining while under the cap and entries remain
-    while (dispatcher.drainOne()) {
+    while (await dispatcher.drainOne()) {
       if (!canSpawn(cfg.agentsStateFile, cfg.maxConcurrentRuns)) break;
     }
   }
@@ -513,7 +594,7 @@ if (isMain) {
 
   if (once) {
     pollDrops();
-    reapAndDrain();
+    await reapAndDrain();
     // give spawned children a moment, then exit (they are tracked in the
     // registry; a later --once tick reaps them)
     setTimeout(() => process.exit(0), 500).unref?.();

@@ -27,6 +27,7 @@ export const PATH_SPECS = {
   logDir: { envVar: "DUDE2_LOG_DIR" },
   discordSessionMap: { envVar: "DUDE2_DISCORD_SESSION_MAP" },
   watchStateFile: { envVar: "DUDE2_WATCH_STATE_FILE" },
+  engThreadsFile: { envVar: "DUDE2_ENG_THREADS_FILE" },
   lastRunFile: { envVar: "DUDE2_LAST_RUN_FILE" },
   repliesDir: { envVar: "DUDE2_REPLIES_DIR" },
   queueDropDir: { envVar: "DUDE2_QUEUE_DROP_DIR" },
@@ -61,6 +62,8 @@ export function loadConfig(env = process.env) {
     logDir: env.DUDE2_LOG_DIR || under("logs"),
     discordSessionMap: env.DUDE2_DISCORD_SESSION_MAP || under("discord-message-sessions.json"),
     watchStateFile: env.DUDE2_WATCH_STATE_FILE || under("watch-state.json"),
+    // engineering pipeline -> discord thread registry (one thread per project)
+    engThreadsFile: env.DUDE2_ENG_THREADS_FILE || under("eng-threads.json"),
     lastRunFile: env.DUDE2_LAST_RUN_FILE || under("last-run.json"),
     repliesDir: env.DUDE2_REPLIES_DIR || under("replies"),
     queueDropDir: env.DUDE2_QUEUE_DROP_DIR || under("queue.d"),

@@ -24,6 +24,7 @@ let
     cfg.repliesDir cfg.queueDropDir cfg.presenceDir cfg.exportDir
     (builtins.dirOf cfg.queueDb) (builtins.dirOf cfg.agentsStateFile)
     (builtins.dirOf cfg.discordSessionMap) (builtins.dirOf cfg.watchStateFile)
+    (builtins.dirOf cfg.engThreadsFile)
     (builtins.dirOf cfg.lastRunFile) (builtins.dirOf cfg.logIndexDb)
     (builtins.dirOf cfg.tasksFile) (builtins.dirOf cfg.projectsFile)
     (builtins.dirOf cfg.reviewer.reviewDb)
@@ -38,6 +39,7 @@ let
     DUDE2_LOG_DIR=${cfg.logDir}
     DUDE2_DISCORD_SESSION_MAP=${cfg.discordSessionMap}
     DUDE2_WATCH_STATE_FILE=${cfg.watchStateFile}
+    DUDE2_ENG_THREADS_FILE=${cfg.engThreadsFile}
     DUDE2_LAST_RUN_FILE=${cfg.lastRunFile}
     DUDE2_REPLIES_DIR=${cfg.repliesDir}
     DUDE2_QUEUE_DROP_DIR=${cfg.queueDropDir}
@@ -125,6 +127,7 @@ in
     agentsStateFile = pathOption "${cfg.configDirectory}/agents-state.json" "run registry.";
     discordSessionMap = pathOption "${cfg.configDirectory}/discord-message-sessions.json" "discord session map.";
     watchStateFile = pathOption "${cfg.configDirectory}/watch-state.json" "debounced file watcher state.";
+    engThreadsFile = pathOption "${cfg.configDirectory}/eng-threads.json" "engineering project -> discord thread registry.";
     lastRunFile = pathOption "${cfg.configDirectory}/last-run.json" "last run result.";
     repliesDir = pathOption "${cfg.configDirectory}/replies" "outbound discord reply drops.";
     queueDropDir = pathOption "${cfg.configDirectory}/queue.d" "spawn_run and scheduled queue drops.";
