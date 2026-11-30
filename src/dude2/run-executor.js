@@ -31,6 +31,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   const args = ["--once"];
   if (purpose) args.push("--purpose", purpose);
   if (entry.context) args.push("--context", entry.context);
+  if (Array.isArray(entry.args)) args.push(...entry.args.map(String));
 
   const env = {
     ...process.env,

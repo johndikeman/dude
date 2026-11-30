@@ -24,6 +24,8 @@ CREATE TABLE IF NOT EXISTS queue (
   dedupe_key TEXT,
   channel_id TEXT,
   trigger_text TEXT,
+  args TEXT,
+  retry_count INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'pending',
   created_at TEXT NOT NULL,
   claimed_at TEXT,
@@ -64,6 +66,9 @@ export function normalizeInput(input) {
   if (trigger != null && typeof trigger !== "string") {
     throw new Error("queue input trigger must be a string when provided");
   }
+  if (input.args != null && !(Array.isArray(input.args) && input.args.every((a) => typeof a === "string"))) {
+    throw new Error("queue input args must be an array of strings when provided");
+  }
   return {
     source: input.source,
     type,
@@ -72,6 +77,7 @@ export function normalizeInput(input) {
     dedupeKey: input.dedupeKey ?? null,
     channelId: input.channelId ?? null,
     trigger: trigger ? trigger.trim() || null : null,
+    args: Array.isArray(input.args) ? input.args : [],
   };
 }
 
@@ -84,6 +90,12 @@ export function openQueue(dbPath) {
   const cols = db.prepare("PRAGMA table_info(queue)").all().map((c) => c.name);
   if (!cols.includes("trigger_text")) {
     db.exec("ALTER TABLE queue ADD COLUMN trigger_text TEXT");
+  }
+  if (!cols.includes("args")) {
+    db.exec("ALTER TABLE queue ADD COLUMN args TEXT");
+  }
+  if (!cols.includes("retry_count")) {
+    db.exec("ALTER TABLE queue ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0");
   }
   return db;
 }
@@ -101,7 +113,7 @@ export function enqueue(db, input) {
     if (existing) return { id: existing.id, deduped: true };
   }
   const stmt = db.prepare(
-    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, args, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const res = stmt.run(
     e.source,
@@ -111,6 +123,7 @@ export function enqueue(db, input) {
     e.dedupeKey,
     e.channelId,
     e.trigger,
+    JSON.stringify(e.args),
     new Date().toISOString(),
   );
   return { id: Number(res.lastInsertRowid), deduped: false };
@@ -155,9 +168,15 @@ export function fail(db, id, error) {
   );
 }
 
-/** requeue a claimed/failed entry back to pending (dispatcher retry). */
-export function requeue(db, id) {
-  db.prepare("UPDATE queue SET status = 'pending', claimed_at = NULL WHERE id = ?").run(id);
+/** requeue a claimed/failed entry back to pending (dispatcher retry).
+ * increments retry_count so the dispatcher can cap retries and fail loudly
+ * instead of spinning on a permanently blocked entry. returns the new count. */
+export function requeue(db, id, result = null) {
+  db.prepare(
+    "UPDATE queue SET status = 'pending', claimed_at = NULL, retry_count = retry_count + 1, result = COALESCE(?, result) WHERE id = ?",
+  ).run(result == null ? null : String(result).slice(0, 4000), id);
+  const row = db.prepare("SELECT retry_count FROM queue WHERE id = ?").get(id);
+  return Number(row?.retry_count ?? 0);
 }
 
 function shape(row) {
@@ -170,6 +189,8 @@ function shape(row) {
     dedupeKey: row.dedupe_key,
     channelId: row.channel_id,
     trigger: row.trigger_text,
+    args: JSON.parse(row.args ?? "[]"),
+    retryCount: Number(row.retry_count ?? 0),
     status: row.status,
     createdAt: row.created_at,
   };
