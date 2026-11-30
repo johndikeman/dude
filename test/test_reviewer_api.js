@@ -172,6 +172,13 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.doesNotMatch(html, /https?:\/\//);
   const juice = await (await h.req("/juice.js")).text();
   assert.match(juice, /juiceEnabled/);
+  assert.match(juice, /onScreenTransition/);
+  const css = await (await h.req("/style.css")).text();
+  // horizontal swipes must stay ours; without this mobile browsers eat them
+  assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);
+  const appjs = await (await h.req("/app.js")).text();
+  assert.match(appjs, /setPointerCapture/);
+  assert.match(appjs, /pointercancel/);
   const gsap = await (await h.req("/vendor/gsap.min.js")).text();
   assert.match(gsap.slice(0, 400), /GSAP 3\.13\.0/);
   assert.match(gsap.slice(0, 400), /license/i);

@@ -54,7 +54,7 @@ button.secondary { background: var(--panel-2); color: var(--fg); }
 .chip.unreviewed { color: var(--warn); border: 1px solid #6a5424; }
 .children { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 
-#review-view { position: relative; height: 100svh; overflow: hidden; display: flex; flex-direction: column; }
+#review-view { position: fixed; inset: 0; z-index: 4; height: 100svh; overflow: hidden; display: flex; flex-direction: column; }
 #sticky-header {
   z-index: 5; display: grid; grid-template-columns: auto 1fr auto; gap: 6px 10px;
   align-items: center; padding: calc(env(safe-area-inset-top) + 10px) 12px 10px;
@@ -76,12 +76,15 @@ button.secondary { background: var(--panel-2); color: var(--fg); }
 #swipe-hint { margin: 0; padding: 6px 16px; font-size: .72rem; color: var(--muted); text-align: center; }
 #card-track {
   flex: 1; overflow-y: auto; scroll-snap-type: y mandatory; -webkit-overflow-scrolling: touch; outline: none;
+  touch-action: pan-y; overscroll-behavior: contain;
 }
 .card {
   min-height: calc(100svh - 120px); scroll-snap-align: start; scroll-snap-stop: always;
   padding: 18px 16px calc(env(safe-area-inset-bottom) + 30px); display: flex; flex-direction: column; gap: 10px;
 }
 .card .card-kicker { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; }
+.card-kicker-right { display: inline-flex; align-items: center; gap: 8px; }
+.card-annotate { padding: .2rem .55rem; border-radius: 999px; font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; }
 .card .card-title { font-size: 1.05rem; font-weight: 700; }
 .card .card-body { white-space: pre-wrap; word-break: break-word; overflow-wrap: anywhere; }
 .card.thinking .card-body, .card.assistant .thinking { color: #b6c2d8; }

@@ -15,6 +15,7 @@ import {
   onListReveal,
   onCardActive,
   onAnnotationOpen,
+  onScreenTransition,
   onSessionRated,
   onCostTick,
   onRatingBadgePop,
@@ -185,7 +186,13 @@ function renderCards() {
       const cost = Number(item.costUsd) || 0;
       return `
         <article class="card ${escapeHtml(item.kind)} ${item.isError ? "error" : ""}" data-index="${i}" data-item-id="${escapeHtml(item.id)}">
-          <div class="card-kicker"><span>${escapeHtml(itemTitle(item))}</span><span>${cost ? formatUsd(cost) : ""}</span></div>
+          <div class="card-kicker">
+            <span>${escapeHtml(itemTitle(item))}</span>
+            <span class="card-kicker-right">
+              ${cost ? `<span>${formatUsd(cost)}</span>` : ""}
+              <button class="card-annotate secondary" data-index="${i}" aria-label="annotate item">annotate</button>
+            </span>
+          </div>
           ${annotationPill(item)}
           ${itemBody(item)}
         </article>`;
@@ -193,6 +200,9 @@ function renderCards() {
     .join("");
   for (const btn of track.querySelectorAll(".load-full")) {
     btn.addEventListener("click", () => loadFull(btn.dataset.item, btn));
+  }
+  for (const btn of track.querySelectorAll(".card-annotate")) {
+    btn.addEventListener("click", () => openDrawer(Number(btn.dataset.index)));
   }
   $("card-index").textContent = `0 / ${state.items.length}`;
   // observe cards for active-card juice + cost ticker
@@ -344,41 +354,87 @@ async function openSession(sessionId) {
   $("session-title").textContent = session.runId || session.sessionId;
   $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
-  $("list-view").classList.add("hidden");
-  $("review-view").classList.remove("hidden");
+  showScreen("review", "forward");
   renderSessionRating();
   renderCards();
   $("card-track").scrollTop = 0;
   $("card-track").focus({ preventScroll: true });
 }
 
+function showScreen(name, direction = "forward") {
+  const list = $("list-view");
+  const review = $("review-view");
+  const toReview = name === "review";
+  const from = toReview ? list : review;
+  const to = toReview ? review : list;
+  if (from.classList.contains("hidden") && !to.classList.contains("hidden")) return;
+  const anim = onScreenTransition(from, to, { direction });
+  if (!anim) {
+    from.classList.add("hidden");
+    to.classList.remove("hidden");
+  }
+}
+
 function backToList() {
-  $("review-view").classList.add("hidden");
-  $("list-view").classList.remove("hidden");
   closeDrawer();
+  showScreen("list", "back");
   loadList().catch(() => toast("refresh failed"));
 }
 
-// pointer swipe: native vertical scroll; horizontal right -> annotate
+// pointer swipe: native vertical scroll; horizontal right -> annotate, left -> list.
+// touch-action: pan-y in css keeps the browser from stealing horizontal gestures.
 function wireGestures() {
   const track = $("card-track");
   let start = null;
+  let last = null;
+  let pointerId = null;
+
+  const finish = (point) => {
+    if (!start) return;
+    const s = start;
+    const p = point ?? last;
+    start = null;
+    last = null;
+    pointerId = null;
+    if (!p) return;
+    const decision = swipeDecision({ dx: p.x - s.x, dy: p.y - s.y });
+    if (decision === "annotate") openDrawer(s.index ?? state.activeIndex);
+    else if (decision === "back") backToList();
+  };
+
   track.addEventListener("pointerdown", (e) => {
-    start = { x: e.clientX, y: e.clientY };
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const card = e.target?.closest?.(".card");
+    start = { x: e.clientX, y: e.clientY, index: card ? Number(card.dataset.index) : state.activeIndex };
+    last = { ...start };
+    pointerId = e.pointerId;
+    // explicit capture keeps pointerup on the track even when the finger
+    // leaves a card mid-swipe (mobile safari sometimes drops it otherwise).
+    try {
+      track.setPointerCapture(e.pointerId);
+    } catch {}
+  });
+  track.addEventListener("pointermove", (e) => {
+    if (!start || e.pointerId !== pointerId) return;
+    last = { x: e.clientX, y: e.clientY };
   });
   track.addEventListener("pointerup", (e) => {
-    if (!start) return;
-    const decision = swipeDecision({ dx: e.clientX - start.x, dy: e.clientY - start.y });
-    start = null;
-    if (decision === "annotate") openDrawer(state.activeIndex);
-    else if (decision === "dismiss") toast("dismissed (no write)");
+    if (!pointerId || e.pointerId !== pointerId) return;
+    finish({ x: e.clientX, y: e.clientY });
   });
+  track.addEventListener("pointercancel", () => finish(last));
+  track.addEventListener("lostpointercapture", () => finish(last));
+
   window.addEventListener("keydown", (e) => {
     if ($("review-view").classList.contains("hidden")) return;
     if (e.key === "Escape") return closeDrawer();
     if (e.key === "ArrowRight") {
       e.preventDefault();
       return openDrawer(state.activeIndex);
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      return backToList();
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

@@ -10,6 +10,7 @@ const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.m
 const enabled = juiceEnabled({ reducedMotion, juiceParam: params.get("juice") });
 const gsap = window.gsap ?? null;
 let animations = [];
+let screenTween = null;
 
 function track(anim) {
   if (anim) animations.push(anim);
@@ -91,7 +92,37 @@ export function onSessionRated(anchor) {
   }
 }
 
+
+/**
+ * slide between the list and review screens. forward = new screen enters
+ * from the right; back = new screen enters from the left. returns the
+ * timeline so callers can skip the fallback hidden-toggle when juice is on.
+ */
+export function onScreenTransition(fromEl, toEl, { direction = "forward" } = {}) {
+  if (!enabled || !gsap || !fromEl || !toEl) return null;
+  screenTween?.kill();
+  screenTween = null;
+  const dir = direction === "back" ? -1 : 1;
+  fromEl.classList.remove("hidden");
+  toEl.classList.remove("hidden");
+  gsap.set(fromEl, { xPercent: 0, opacity: 1 });
+  gsap.set(toEl, { xPercent: dir * 22, opacity: 0 });
+  const tl = gsap.timeline({
+    onComplete: () => {
+      fromEl.classList.add("hidden");
+      gsap.set([fromEl, toEl], { clearProps: "transform,opacity" });
+      screenTween = null;
+    },
+  });
+  tl.to(fromEl, { xPercent: -dir * 12, opacity: 0, duration: 0.28, ease: "power2.in" }, 0)
+    .to(toEl, { xPercent: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0.03);
+  screenTween = tl;
+  return tl;
+}
+
 export function killAnimations() {
+  screenTween?.kill?.();
+  screenTween = null;
   for (const a of animations) a?.kill?.();
   animations = [];
 }
