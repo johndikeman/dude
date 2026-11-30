@@ -89,6 +89,7 @@ export function readBreadcrumb({ configDir, ttlMs = RESUME_ONESHOT_TTL_MS, now =
 
 /** delete the breadcrumb (the resume path consumes it). */
 export function clearBreadcrumb(configDir) {
+  if (configDir && typeof configDir === "object") ({ configDir } = configDir);
   try { fs.unlinkSync(breadcrumbFile(configDir)); } catch { /* gone */ }
 }
 

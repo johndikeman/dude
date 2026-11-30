@@ -56,6 +56,17 @@ export function registerRun(file, { runId, pid = null, purpose = null, model = n
   return state;
 }
 
+/** record the spawned child pid for a run (liveness reconciliation). */
+export function setRunPid(file, runId, pid, fsMod = fs) {
+  const state = readState(file, fsMod);
+  const run = state.runs.find((r) => r.runId === runId);
+  if (run) {
+    run.pid = pid ?? null;
+    writeState(file, state, fsMod);
+  }
+  return state;
+}
+
 /** mark a run exited (kept in the file for a while; status = exit code). */
 export function markExited(file, runId, exitCode, fsMod = fs) {
   const state = readState(file, fsMod);
@@ -67,6 +78,42 @@ export function markExited(file, runId, exitCode, fsMod = fs) {
   }
   writeState(file, state, fsMod);
   return state;
+}
+
+/**
+ * reconcile registry entries the current dispatcher has no live child for.
+ *
+ * when the dispatcher service is restarted (deploy: systemd SIGTERMs the
+ * cgroup — dispatcher AND its in-flight run children), the new dispatcher
+ * process starts with an empty runsByQueue while agents-state.json still
+ * lists those runs as "running". nothing ever reaps them, so the discord
+ * presence stays stuck on dead runIds forever.
+ *
+ * at startup the dispatcher passes every registered run here; the
+ * `isAlive` callback (pid -> bool) decides each entry's fate:
+ *   - live pid  -> left untouched (orphaned but running; canSpawn stays
+ *     conservative)
+ *   - null/dead pid -> marked failed with an interrupted note so presence
+ *     and the orchestrator see the truth.
+ *
+ * returns the number of entries reconciled.
+ */
+export function reconcileStaleRuns(file, { isAlive = (pid) => pid != null && process.kill(pid, 0), reason = "interrupted", fsMod = fs } = {}) {
+  const state = readState(file, fsMod);
+  let count = 0;
+  for (const run of state.runs) {
+    if (run.status !== "running") continue;
+    let alive = false;
+    try { alive = isAlive(run.pid); } catch { alive = false; }
+    if (alive) continue;
+    run.status = "failed";
+    run.exitCode = null;
+    run.endedAt = new Date().toISOString();
+    run.note = `${reason}: killed by dispatcher restart; never exited cleanly`;
+    count++;
+  }
+  if (count) writeState(file, state, fsMod);
+  return count;
 }
 
 /** prune finished runs older than maxAgeMs so the file doesn't grow forever. */

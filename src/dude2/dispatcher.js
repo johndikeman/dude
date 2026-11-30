@@ -42,9 +42,17 @@ import {
   markExited,
   canSpawn,
   pruneFinished,
+  reconcileStaleRuns,
   newRunId,
+  setRunPid,
   setRunNote,
 } from "./registry.js";
+import {
+  readBreadcrumb,
+  clearBreadcrumb,
+  buildResumePrompt,
+  RESUME_ONESHOT_NAME,
+} from "../interrupted.js";
 import { buildRunInvocation } from "./run-executor.js";
 import { startPresenceCycler } from "./presence.js";
 import { pollWatchFiles, rebaselineWatchFiles } from "./file-watcher.js";
@@ -72,6 +80,63 @@ export function logLine(cfg2, source, msg) {
 }
 
 const log = (source, msg) => logLine(cfg, source, msg);
+
+/**
+ * recovery after an unclean dispatcher shutdown (deploy SIGTERM'ing the
+ * cgroup mid-run). two problems this fixes:
+ *
+ * 1. STALE PRESENCE — agents-state.json entries left "running" by dead
+ *    runs never get reaped by the new dispatcher process, so the discord
+ *    presence stays stuck on "herding N agents (run-xxx)" forever. we
+ *    reconcile every running entry: live pids are adopted (left alone),
+ *    everything else is marked failed with an interrupted note.
+ *
+ * 2. LOST RESUME — the v1 agent's SIGTERM handler writes a breadcrumb
+ *    (~/.config/dude2/interrupted.json) plus a wait-functions.d one-shot
+ *    for --resume-interrupted. that resume mechanism is a v1 wait-runner
+ *    concept; the dude2 dispatcher has no wait-function loop, so the
+ *    one-shot silently never fires. here we consume the breadcrumb
+ *    ourselves: enqueue a resume prompt (with the --resume-interrupted
+ *    flag, so the run reopens the interrupted session) and clean up the
+ *    inert v1 one-shot file.
+ *
+ * idempotent: safe to call at every startup; also exported for tests.
+ */
+export function recoverInterrupted({ config, db, log }) {
+  // 1. presence: reconcile stale "running" registry entries (only at
+  // startup — a live dispatcher tracks its own children in reapFinished)
+  const reconciled = reconcileStaleRuns(config.agentsStateFile);
+  if (reconciled > 0) log("dispatcher", `interrupted-run recovery: reconciled ${reconciled} stale running entr${reconciled === 1 ? "y" : "ies"} in agents-state`);
+
+  // 2. resume: consume the breadcrumb and enqueue a resume run
+  const bc = readBreadcrumb({ configDir: config.configDir });
+  if (bc) {
+    try {
+      enqueue(db, {
+        source: "file-drop",
+        type: "prompt",
+        context: buildResumePrompt(bc),
+        args: ["--resume-interrupted"],
+        trigger: "resume after interrupted run",
+        dedupeKey: "resume-interrupted",
+      });
+      clearBreadcrumb({ configDir: config.configDir });
+      log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
+    } catch (e) {
+      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${e?.message || e}`);
+    }
+  }
+
+  // 3. cleanup: the v1-style resume one-shot in wait-functions.d is inert
+  // under dude2 (no wait-function loop exists); retire it if present
+  try {
+    const oneshot = path.join(config.configDir, "wait-functions.d", `${RESUME_ONESHOT_NAME}.js`);
+    if (fs.existsSync(oneshot)) {
+      fs.unlinkSync(oneshot);
+      log("dispatcher", "interrupted-run recovery: retired inert v1 resume one-shot from wait-functions.d");
+    }
+  } catch { /* best-effort */ }
+}
 
 /**
  * ingest a raw discord message object into the queue. exported for the
@@ -158,6 +223,7 @@ export function createDispatcher({
     recordRunStart(config, logIndex, { runId, purpose: entry.type === "purpose" ? inv.purpose : null });
     const child = spawnRunImpl(inv, { runId, entry });
     if (child == null) return null;
+    if (child.pid) setRunPid(config.agentsStateFile, runId, child.pid);
     // capture run stdout/stderr -> per-run jsonl as pi-stdout entries
     captureRunOutput(config, logIndex, runId, child);
     runsByQueue[entry.id] = { runId, child };
@@ -427,6 +493,11 @@ if (isMain) {
     // registry; a later --once tick reaps them)
     setTimeout(() => process.exit(0), 500).unref?.();
   } else {
+    // long-running dispatcher: after an unclean shutdown (deploy restart),
+    // reconcile stale registry entries and enqueue any pending resume.
+    // NOT in --once mode: detached stage runs legitimately outlive a
+    // --once tick, so their "running" entries are not stale there.
+    recoverInterrupted({ config: cfg, db, log });
     log("dispatcher", `dude2 dispatcher up (config=${cfg.configDir}, cap=${cfg.maxConcurrentRuns})`);
     const timer = setInterval(tick, cfg.pollIntervalMs);
     timer.unref?.();

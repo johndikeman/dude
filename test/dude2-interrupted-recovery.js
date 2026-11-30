@@ -1,0 +1,126 @@
+/**
+ * tests for interrupted-run recovery: stale registry reconciliation +
+ * breadcrumb resume (src/dude2/dispatcher.js recoverInterrupted,
+ * src/dude2/registry.js reconcileStaleRuns).
+ *
+ * incident 2026-11-29: a deploy SIGTERM'd the dispatcher cgroup mid-run;
+ * the new dispatcher found agents-state.json still saying "running" for a
+ * dead run (presence stuck on run-ea85f879 for 6h) and never consumed
+ * the interrupted.json breadcrumb (v1's resume one-shot is inert under
+ * dude2 — no wait-function loop), so the interrupted stage was lost.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "fs";
+import os from "os";
+import path from "path";
+import {
+  registerRun,
+  reconcileStaleRuns,
+  readState,
+  listRunning,
+} from "./../src/dude2/registry.js";
+import { recoverInterrupted } from "./../src/dude2/dispatcher.js";
+import { openQueue, enqueue, peekNext, claimNext } from "./../src/dude2/queue.js";
+import { writeBreadcrumb, RESUME_ONESHOT_NAME } from "./../src/interrupted.js";
+
+function tmpState() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec-")), "agents-state.json");
+}
+function tmpDb() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec-")), "queue.db");
+}
+
+test("queue entries carry args through enqueue/claim/shape", () => {
+  const db = openQueue(tmpDb());
+  const { id } = enqueue(db, {
+    source: "file-drop",
+    type: "prompt",
+    context: "resume it",
+    args: ["--resume-interrupted"],
+  });
+  const claimed = claimNext(db);
+  assert.deepEqual(claimed.args, ["--resume-interrupted"]);
+  assert.equal(claimed.id, id);
+  // legacy rows without args default to []
+  enqueue(db, { source: "discord", context: "x" });
+  assert.deepEqual(claimNext(db).args, []);
+});
+
+test("buildRunInvocation appends entry args to the agent command line", async () => {
+  const { buildRunInvocation } = await import("./../src/dude2/run-executor.js");
+  const cfg = {
+    configDir: "/tmp/cfg", workspace: "/tmp/ws", sessionDir: "/tmp/sess",
+    obsidianDir: "/tmp/vault", model: "m", modelProvider: "p",
+    fallbackModel: null, fallbackModelProvider: null, maxRuntimeMs: 1000,
+    logDir: "/tmp/log",
+  };
+  const inv = buildRunInvocation(cfg, {
+    runId: "run-x", type: "prompt", context: "finish it", args: ["--resume-interrupted"],
+  });
+  assert.ok(inv.args.includes("--resume-interrupted"));
+});
+
+test("reconcileStaleRuns: dead/null-pid entries marked failed, live pids untouched", () => {
+  const f = tmpState();
+  registerRun(f, { runId: "run-dead", pid: null }); // old shape: no pid recorded
+  registerRun(f, { runId: "run-live", pid: 1 });
+  registerRun(f, { runId: "run-gone", pid: 99999 });
+
+  const n = reconcileStaleRuns(f, { isAlive: (pid) => pid === 1 });
+  assert.equal(n, 2); // run-dead + run-gone
+  const state = readState(f);
+  const byId = Object.fromEntries(state.runs.map((r) => [r.runId, r]));
+  assert.equal(byId["run-dead"].status, "failed");
+  assert.match(byId["run-dead"].note, /interrupted/);
+  assert.equal(byId["run-gone"].status, "failed");
+  assert.equal(byId["run-live"].status, "running");
+  assert.equal(listRunning(f).length, 1);
+});
+
+test("recoverInterrupted: reconciles stale runs, enqueues resume, clears breadcrumb, retires oneshot", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec2-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  // a stale registry entry (the incident shape: dead run, no pid)
+  registerRun(config.agentsStateFile, { runId: "run-dead-old", pid: null });
+  // breadcrumb + inert v1 one-shot
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/x.jsonl", configDir: dir });
+  const wfDir = path.join(dir, "wait-functions.d");
+  fs.mkdirSync(wfDir, { recursive: true });
+  const oneshot = path.join(wfDir, `${RESUME_ONESHOT_NAME}.js`);
+  fs.writeFileSync(oneshot, "// stale v1 oneshot");
+
+  const db = openQueue(tmpDb());
+  const logs = [];
+  recoverInterrupted({ config, db, log: (s, m) => logs.push(`${s}: ${m}`) });
+
+  // 1. presence unstuck
+  const state = readState(config.agentsStateFile);
+  assert.equal(state.runs[0].status, "failed");
+  assert.match(state.runs[0].note, /interrupted/);
+  assert.equal(listRunning(config.agentsStateFile).length, 0);
+
+  // 2. resume enqueued with the flag, breadcrumb consumed
+  const next = peekNext(db);
+  assert.ok(next, "resume entry enqueued");
+  assert.deepEqual(next.args, ["--resume-interrupted"]);
+  assert.match(next.context, /interrupted/i);
+  assert.equal(fs.existsSync(path.join(dir, "interrupted.json")), false);
+
+  // 3. inert v1 oneshot retired
+  assert.equal(fs.existsSync(oneshot), false);
+});
+
+test("recoverInterrupted: no breadcrumb is a clean no-op", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec3-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  const db = openQueue(tmpDb());
+  recoverInterrupted({ config, db, log: () => {} });
+  assert.equal(peekNext(db), null);
+});
