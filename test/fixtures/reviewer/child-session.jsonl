@@ -1,0 +1,2 @@
+{"type":"session","version":3,"id":"sess-child","timestamp":"2026-11-30T09:30:00.000Z","cwd":"/tmp/workspace","parentSession":"/home/x/.config/dude2/sessions/run-parent/2026-11-30T09-00-00-000Z_sess-parent.jsonl"}
+{"type":"message","id":"c-u1","timestamp":"2026-11-30T09:30:01.000Z","message":{"role":"user","content":[{"type":"text","text":"child prompt"}]}}

@@ -26,6 +26,7 @@ let
     (builtins.dirOf cfg.discordSessionMap) (builtins.dirOf cfg.watchStateFile)
     (builtins.dirOf cfg.lastRunFile) (builtins.dirOf cfg.logIndexDb)
     (builtins.dirOf cfg.tasksFile) (builtins.dirOf cfg.projectsFile)
+    (builtins.dirOf cfg.reviewer.reviewDb)
   ];
   runtimeEnv = pkgs.writeText "dude-runtime.env" ''
     DUDE2_CONFIG_DIR=${cfg.configDirectory}
@@ -45,6 +46,9 @@ let
     DUDE2_TASKS_FILE=${cfg.tasksFile}
     DUDE2_PROJECTS_FILE=${cfg.projectsFile}
     DUDE2_EXPORT_DIR=${cfg.exportDir}
+    DUDE2_REVIEW_DB=${cfg.reviewer.reviewDb}
+    DUDE2_REVIEW_PORT=${toString cfg.reviewer.port}
+    DUDE2_REVIEW_EXTRA_SESSION_DIRS=${lib.concatStringsSep ":" cfg.reviewer.extraSessionDirs}
     DUDE2_MAX_CONCURRENT_RUNS=${toString cfg.maxConcurrentRuns}
     DUDE2_POLL_INTERVAL_MS=${toString cfg.pollIntervalMs}
     DUDE2_FILE_WATCH_ENABLED=${if cfg.fileWatch.enable then "1" else "0"}
@@ -95,6 +99,16 @@ let
       Install.WantedBy = [ "default.target" ];
     };
   };
+  # session reviewer (src/dude2/reviewer). DUDE2_REVIEW_TOKEN is read from
+  # reviewer.tokenFile at start when set; otherwise auth is tailnet-only.
+  # unit is `${name}-reviewer` (i.e. dude2-reviewer.service for the dude2
+  # instance) and is reachable only on 127.0.0.1 (tailscale serve, never funnel).
+  reviewerScript = pkgs.writeShellScript "${name}-reviewer" ''
+    if [ -n ${lib.escapeShellArg cfg.reviewer.tokenFile} ]; then
+      export DUDE2_REVIEW_TOKEN="$(cat ${lib.escapeShellArg cfg.reviewer.tokenFile})"
+    fi
+    exec ${pkg}/bin/dude2-reviewer
+  '';
   syncServices = lib.optional cfg.obsidianSync.enable (syncService "main" cfg.obsidianSync.vaultPath)
     ++ map (vault: syncService vault.name vault.path) cfg.obsidianSync.extraVaults;
 in
@@ -126,6 +140,16 @@ in
     openrouterApiKeyRef = lib.mkOption { type = lib.types.str; default = "op://AI/OpenRouter API Key - pi-ovhcloud-vps/credential"; };
     opvarsFile = lib.mkOption { type = lib.types.str; default = "${pkg}/.opvars"; };
     environmentFiles = lib.mkOption { type = lib.types.listOf lib.types.str; default = []; description = "optional 1password service-account environment files."; };
+    # reviewer options — see the nix-rule test: reviewer.enable/port/tokenFile/
+    # extraSessionDirs/reviewDb are the declarative surface for the phone UI.
+    reviewer = {
+      enable = lib.mkOption { type = lib.types.bool; default = true; };
+      port = lib.mkOption { type = lib.types.int; default = 4723; };
+      tokenFile = lib.mkOption { type = lib.types.str; default = ""; description = "optional file containing DUDE2_REVIEW_TOKEN (empty = tailnet-only)."; };
+      # amendment 2026-11-30: v1 import on by default in the UI, labeled v1.
+      extraSessionDirs = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "${config.home.homeDirectory}/.config/dude/sessions" ]; description = "read-only extra session roots (v1); empty disables v1 import."; };
+      reviewDb = pathOption "${cfg.configDirectory}/review/review.db" "session reviewer sqlite db.";
+    };
     maxConcurrentRuns = lib.mkOption { type = lib.types.int; default = 3; };
     pollIntervalMs = lib.mkOption { type = lib.types.int; default = 2000; };
     fileWatch = {
@@ -239,6 +263,23 @@ in
         exit 1
       '';
     }
+    (lib.mkIf cfg.reviewer.enable {
+      # dude2-reviewer.service: long-running, localhost-bound, restart-on-failure
+      systemd.user.services."${name}-reviewer" = {
+        Unit = { Description = "${name} session reviewer"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };
+        Service = {
+          Type = "simple";
+          WorkingDirectory = cfg.workingDirectory;
+          ExecStartPre = [ "${pkgs.coreutils}/bin/mkdir -p ${lib.strings.escapeShellArg (builtins.dirOf cfg.reviewer.reviewDb)}" ];
+          ExecStart = reviewerScript;
+          Restart = "on-failure";
+          RestartSec = "5s";
+          Environment = commonEnvironment;
+          EnvironmentFile = cfg.environmentFiles;
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+    })
     (lib.mkIf (cfg.purposes != {}) {
       systemd.user.services = lib.mapAttrs' (p: purpose: {
         name = "${name}-schedule-${p}";

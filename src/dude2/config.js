@@ -32,6 +32,7 @@ export const PATH_SPECS = {
   queueDropDir: { envVar: "DUDE2_QUEUE_DROP_DIR" },
   presenceDir: { envVar: "DUDE2_PRESENCE_DIR" },
   logIndexDb: { envVar: "DUDE2_LOG_INDEX_DB" },
+  reviewDb: { envVar: "DUDE2_REVIEW_DB" },
   tasksFile: { envVar: "DUDE2_TASKS_FILE" },
   projectsFile: { envVar: "DUDE2_PROJECTS_FILE" },
 };
@@ -65,6 +66,21 @@ export function loadConfig(env = process.env) {
     queueDropDir: env.DUDE2_QUEUE_DROP_DIR || under("queue.d"),
     presenceDir: env.DUDE2_PRESENCE_DIR || under("api", "presence"),
     logIndexDb: env.DUDE2_LOG_INDEX_DB || null,
+    // session reviewer (src/dude2/reviewer): sqlite annotation store, server
+    // port/token, and extra (v1) session roots. the db is a mutable path, so
+    // it obeys the nix rule like everything else.
+    reviewDb: env.DUDE2_REVIEW_DB || under("review", "review.db"),
+    reviewPort: nonNegativeInt(env.DUDE2_REVIEW_PORT, 4723),
+    reviewToken: env.DUDE2_REVIEW_TOKEN || null,
+    // v1 import is ON by default (john 2026-11-30: "on by default but clearly
+    // labeled as v1"), read-only. set DUDE2_REVIEW_EXTRA_SESSION_DIRS to a
+    // colon list to override; an empty value disables v1 import entirely.
+    reviewExtraSessionDirs: parseDirList(
+      env.DUDE2_REVIEW_EXTRA_SESSION_DIRS,
+      env.DUDE2_REVIEW_EXTRA_SESSION_DIRS === undefined
+        ? [path.join(env.HOME || "/tmp", ".config/dude/sessions")]
+        : [],
+    ),
     tasksFile: env.DUDE2_TASKS_FILE || null,
     projectsFile: env.DUDE2_PROJECTS_FILE || null,
     // agent runtime knobs
@@ -111,6 +127,16 @@ export function loadConfig(env = process.env) {
   return cfg;
 }
 
+/** colon-separated path list; empty string -> []; trims blanks. */
+function parseDirList(raw, dflt) {
+  if (raw === undefined) return dflt;
+  if (raw === "") return [];
+  return String(raw)
+    .split(":")
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
 function positiveInt(raw, dflt) {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : dflt;
@@ -142,7 +168,7 @@ export function assertIsolation(cfg, env = process.env) {
   const mine = [
     cfg.configDir, cfg.workspace, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
     cfg.watchStateFile, cfg.lastRunFile, cfg.repliesDir, cfg.queueDropDir,
-    cfg.presenceDir, cfg.logIndexDb,
+    cfg.presenceDir, cfg.logIndexDb, cfg.reviewDb,
   ];
   for (const p of mine) {
     for (const v of v1Paths) {

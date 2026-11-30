@@ -352,5 +352,83 @@ test("e2e-4: the harness verdicts red on a deliberately broken dispatcher", asyn
   assert.equal(red, true, "harness must fail loudly when the dispatcher is broken");
 });
 
+test("e2e-6: real spawn lineage -> child session parentSession -> reviewer tree", async (t) => {
+  const { root, env, cfg } = freshEnv(t);
+  const db = openQueue(cfg.queueDb);
+
+  // the supervisor's pi session already exists when its child is spawned
+  const supDir = path.join(cfg.sessionDir, "run-supervisor");
+  fs.mkdirSync(supDir, { recursive: true });
+  const supFile = path.join(supDir, "2026-11-30T09-00-00-000Z_sess-supervisor.jsonl");
+  fs.writeFileSync(
+    supFile,
+    JSON.stringify({ type: "session", version: 3, id: "sess-supervisor", timestamp: "2026-11-30T09:00:00.000Z", cwd: root }) + "\n" +
+      JSON.stringify({ type: "message", id: "s-u1", timestamp: "2026-11-30T09:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "supervise" }] } }) + "\n",
+  );
+
+  // child stub records the lineage env it received and writes a pi-style
+  // session header carrying parentSession (what src/index.js now does)
+  const infoFile = path.join(root, "child-lineage.json");
+  const impl = path.join(root, "child-stub.mjs");
+  fs.writeFileSync(
+    impl,
+    `import fs from "fs";
+import path from "path";
+fs.mkdirSync(process.env.PI_SESSION_DIR, { recursive: true });
+const header = { type: "session", version: 3, id: "sess-child", timestamp: new Date().toISOString(), cwd: process.cwd(), parentSession: process.env.DUDE2_PARENT_SESSION };
+fs.writeFileSync(path.join(process.env.PI_SESSION_DIR, "x_sess-child.jsonl"), JSON.stringify(header) + "\\n");
+fs.writeFileSync(${JSON.stringify(infoFile)}, JSON.stringify({ parentRunId: process.env.DUDE2_PARENT_RUN_ID, parentSession: process.env.DUDE2_PARENT_SESSION }));
+fs.writeFileSync(process.env.DUDE_LAST_RUN_FILE, JSON.stringify({ exitCode: 0 }));
+process.exit(0);
+`,
+  );
+
+  const { fileSpawnRun } = await import("./../src/dude2/api-extension.js");
+  const drop = fileSpawnRun(
+    cfg.configDir,
+    { purpose: "eng-orchestrator", context: "stage=test" },
+    fs,
+    { ...env, DUDE2_RUN_ID: "run-supervisor" },
+  );
+  const dispatcher = createDispatcher({ config: { ...cfg, runImpl: impl }, db, gateway: stubGateway() });
+  dispatcher.ingestFileDrop(drop.file);
+  const entry = peekNext(db);
+  assert.equal(entry.parentRunId, "run-supervisor");
+
+  const spawned = dispatcher.spawnRun({ ...entry });
+  assert.ok(spawned);
+  await waitChild(spawned.child);
+
+  const info = JSON.parse(fs.readFileSync(infoFile, "utf8"));
+  assert.equal(info.parentRunId, "run-supervisor");
+  assert.equal(info.parentSession, supFile);
+
+  const { openReviewDb, syncSessions, buildTree } = await import("./../src/dude2/reviewer/store.js");
+  const reviewDb = openReviewDb({ ...cfg, reviewDb: path.join(root, "review.db") });
+  syncSessions({ ...cfg, reviewExtraSessionDirs: [] }, reviewDb);
+  const tree = buildTree(reviewDb);
+  const supNode = tree.find((n) => n.session.sessionId === "sess-supervisor");
+  assert.ok(supNode, "supervisor root present");
+  assert.deepEqual(supNode.children.map((c) => c.session.sessionId), ["sess-child"]);
+
+  const { createServer } = await import("./../src/dude2/reviewer/server.js");
+  const app = createServer({ cfg: { ...cfg, reviewExtraSessionDirs: [] }, db: reviewDb });
+  const addr = await app.listen(0, "127.0.0.1");
+  t.after(() => app.close());
+  const api = await fetch(`http://127.0.0.1:${addr.port}/api/tree`).then((r) => r.json());
+  const apiRoot = api.tree.find((n) => n.session.sessionId === "sess-supervisor");
+  assert.deepEqual(apiRoot.children.map((c) => c.session.sessionId), ["sess-child"]);
+
+  // read-only contract: re-sync leaves every session file's mtime/size intact
+  const files = [supFile, path.join(cfg.sessionDir, spawned.runId, "x_sess-child.jsonl")];
+  const before = files.map((f) => fs.statSync(f));
+  syncSessions({ ...cfg, reviewExtraSessionDirs: [] }, reviewDb);
+  const after = files.map((f) => fs.statSync(f));
+  before.forEach((b, i) => {
+    assert.equal(after[i].mtimeMs, b.mtimeMs);
+    assert.equal(after[i].size, b.size);
+  });
+});
+
 // helper used by e2e-2 above (defined once, hoisted)
 function cfgMerge(cfg) { return cfg; }

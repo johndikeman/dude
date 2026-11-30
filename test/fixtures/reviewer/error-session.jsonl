@@ -1,0 +1,7 @@
+{"type":"session","version":3,"id":"sess-error","timestamp":"2026-11-30T10:10:00.000Z","cwd":"/tmp/workspace"}
+{"type":"model_change","id":"e-mc1","timestamp":"2026-11-30T10:10:01.000Z","provider":"testprov","modelId":"test/model-b"}
+{"type":"model_change","id":"e-mc2","timestamp":"2026-11-30T10:10:02.000Z","provider":"testprov","modelId":"test/model-c"}
+{"type":"message","id":"e-a1","timestamp":"2026-11-30T10:10:02.500Z","message":{"role":"assistant","content":[{"type":"text","text":"first try"}]}}
+{"type":"message","id":"e-a2","timestamp":"2026-11-30T10:10:03.000Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"bad-tc","name":"ls","arguments":{}}]}}
+{"type":"message","id":"e-tr1","timestamp":"2026-11-30T10:10:04.000Z","message":{"role":"toolResult","toolCallId":"bad-tc","toolName":"ls","content":[{"type":"text","text":"boom"}],"isError":true,"timestamp":1796033404000}}
+{"type":"message","id":"e-tr2","timestamp":"2026-11-30T10:10:05.000Z","message":{"role":"toolResult","toolCallId":"ghost","toolName":"unknown","content":[{"type":"text","text":"orphan"}],"isError":false,"timestamp":1796033405000}}

@@ -1,0 +1,73 @@
+/**
+ * reviewer shared helpers — gesture math, formatting, juice opt-out.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  formatUsd,
+  formatDuration,
+  ratingLabel,
+  ratingAnchors,
+  itemTitle,
+  truncatePreview,
+  swipeDecision,
+  groupByParent,
+  juiceEnabled,
+} from "../src/dude2/reviewer/shared.js";
+
+test("formatUsd: zero, cents, sub-cent", () => {
+  assert.equal(formatUsd(0), "$0.00");
+  assert.equal(formatUsd(0.42), "$0.42");
+  assert.equal(formatUsd(0.0042), "$0.0042");
+  assert.equal(formatUsd(null), "$0.00");
+});
+
+test("formatDuration: seconds, minutes, hours", () => {
+  assert.equal(formatDuration(42_000), "42s");
+  assert.equal(formatDuration(5 * 60_000), "5m");
+  assert.equal(formatDuration(2.5 * 3_600_000), "2.5h");
+  assert.equal(formatDuration(-1), "0s");
+});
+
+test("rating anchors are exactly 1..10 and labels match", () => {
+  const anchors = ratingAnchors();
+  assert.equal(anchors.length, 10);
+  for (let i = 1; i <= 10; i++) assert.equal(ratingLabel(i), anchors[i - 1]);
+  assert.equal(ratingLabel(0), null);
+  assert.equal(ratingLabel(11), null);
+  assert.match(ratingLabel(1), /doesn't work/);
+  assert.match(ratingLabel(10), /perfect/);
+});
+
+test("itemTitle + truncatePreview exact boundary", () => {
+  assert.equal(itemTitle({ kind: "toolCall", toolName: "bash" }), "tool · bash");
+  assert.equal(itemTitle(null), "item");
+  assert.equal(truncatePreview("abc", 3), "abc");
+  assert.equal(truncatePreview("abcd", 3), "ab…");
+});
+
+test("swipeDecision: right annotate, left dismiss, vertical scroll, below none", () => {
+  assert.equal(swipeDecision({ dx: 80, dy: 2 }), "annotate");
+  assert.equal(swipeDecision({ dx: -80, dy: 2 }), "dismiss");
+  assert.equal(swipeDecision({ dx: 5, dy: 80 }), "scroll");
+  assert.equal(swipeDecision({ dx: 30, dy: 2 }), "none");
+  assert.equal(swipeDecision({ dx: 80, dy: 80 }), "scroll");
+});
+
+test("groupByParent nests stable children and keeps orphans as roots", () => {
+  const list = [
+    { sessionId: "parent", parentSessionId: null },
+    { sessionId: "child", parentSessionId: "parent" },
+    { sessionId: "other", parentSessionId: null },
+  ];
+  const grouped = groupByParent(list);
+  assert.deepEqual(grouped.map((g) => g.session.sessionId), ["parent", "other"]);
+  assert.deepEqual(grouped[0].children.map((c) => c.sessionId), ["child"]);
+});
+
+test("juiceEnabled honors reduced-motion and ?juice=off", () => {
+  assert.equal(juiceEnabled({ reducedMotion: true, juiceParam: null }), false);
+  assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: "off" }), false);
+  assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: null }), true);
+  assert.equal(juiceEnabled({}), true);
+});

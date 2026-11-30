@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS runs (
   exit_code INTEGER,
   purpose TEXT,
   session_file TEXT,
+  parent_run_id TEXT,
+  parent_session_id TEXT,
   rating INTEGER,
   annotation TEXT
 );
@@ -62,6 +64,13 @@ export function openLogIndex(cfg, dbPath = null) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // migrate pre-lineage databases in place (CREATE TABLE IF NOT EXISTS does
+  // not add columns to an existing runs table)
+  const runCols = db.prepare("PRAGMA table_info(runs)").all().map((c) => c.name);
+  if (!runCols.includes("parent_run_id")) db.exec("ALTER TABLE runs ADD COLUMN parent_run_id TEXT");
+  if (!runCols.includes("parent_session_id")) db.exec("ALTER TABLE runs ADD COLUMN parent_session_id TEXT");
+  if (!runCols.includes("rating")) db.exec("ALTER TABLE runs ADD COLUMN rating INTEGER");
+  if (!runCols.includes("annotation")) db.exec("ALTER TABLE runs ADD COLUMN annotation TEXT");
   return db;
 }
 
@@ -91,13 +100,13 @@ export function appendEntry(cfg, db, { runId, source, kind = null, text = "", fi
 }
 
 /** record run start/exit in the runs table + sourced dispatcher entries. */
-export function recordRunStart(cfg, db, { runId, purpose = null, sessionFile = null }) {
+export function recordRunStart(cfg, db, { runId, purpose = null, sessionFile = null, parentRunId = null, parentSessionId = null }) {
   try {
     if (db) {
       db.prepare(
-        "INSERT INTO runs (run_id, started_at, purpose, session_file) VALUES (?, ?, ?, ?) " +
-          "ON CONFLICT(run_id) DO UPDATE SET started_at=excluded.started_at, purpose=excluded.purpose, session_file=excluded.session_file",
-      ).run(runId, new Date().toISOString(), purpose, sessionFile);
+        "INSERT INTO runs (run_id, started_at, purpose, session_file, parent_run_id, parent_session_id) VALUES (?, ?, ?, ?, ?, ?) " +
+          "ON CONFLICT(run_id) DO UPDATE SET started_at=excluded.started_at, purpose=excluded.purpose, session_file=excluded.session_file, parent_run_id=COALESCE(excluded.parent_run_id, runs.parent_run_id), parent_session_id=COALESCE(excluded.parent_session_id, runs.parent_session_id)",
+      ).run(runId, new Date().toISOString(), purpose, sessionFile, parentRunId, parentSessionId);
     }
   } catch {
     /* best-effort */
@@ -143,7 +152,7 @@ export function recordSessionRef(cfg, db, { runId, sessionFile }) {
 export function listRuns(db, { limit = 100 } = {}) {
   return db
     .prepare(
-      `SELECT r.run_id, r.started_at, r.ended_at, r.exit_code, r.purpose, r.session_file, r.rating, r.annotation,
+      `SELECT r.run_id, r.started_at, r.ended_at, r.exit_code, r.purpose, r.session_file, r.parent_run_id, r.parent_session_id, r.rating, r.annotation,
               (SELECT COUNT(*) FROM log_entries e WHERE e.run_id = r.run_id) AS entries
        FROM runs r ORDER BY COALESCE(r.started_at, r.run_id) DESC LIMIT ?`,
     )

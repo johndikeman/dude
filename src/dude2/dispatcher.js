@@ -54,6 +54,7 @@ import {
   RESUME_ONESHOT_NAME,
 } from "../interrupted.js";
 import { buildRunInvocation } from "./run-executor.js";
+import { sessionIdFromPath } from "./reviewer/parse.js";
 import { startPresenceCycler } from "./presence.js";
 import { pollWatchFiles, rebaselineWatchFiles } from "./file-watcher.js";
 import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
@@ -175,6 +176,7 @@ export function ingestFileDrop(db, filePath) {
     type: raw.purpose ? "purpose" : "prompt",
     channelId: raw.channelId ?? null,
     trigger: raw.trigger ?? "called by another agent",
+    parentRunId: raw.parentRunId ?? null,
     context: raw.purpose && !/^purpose:\s*\S+/m.test(raw.context ?? "")
       ? `purpose: ${raw.purpose}\n${raw.context ?? ""}`
       : (raw.context ?? JSON.stringify(raw)),
@@ -221,7 +223,12 @@ export function createDispatcher({
     const runChannelId = entry.channelId || config.notifyChannelId || null;
     const inv = buildRunInvocation(config, { ...entry, runId, channelId: runChannelId });
     log("dispatcher", `dispatching queue #${entry.id} as run ${runId} (${inv.args.join(" ")})`);
-    recordRunStart(config, logIndex, { runId, purpose: entry.type === "purpose" ? inv.purpose : null });
+    recordRunStart(config, logIndex, {
+      runId,
+      purpose: entry.type === "purpose" ? inv.purpose : null,
+      parentRunId: entry.parentRunId ?? null,
+      parentSessionId: inv.env.DUDE2_PARENT_SESSION ? sessionIdFromPath(inv.env.DUDE2_PARENT_SESSION) : null,
+    });
     const child = spawnRunImpl(inv, { runId, entry });
     if (child == null) return null;
     if (child.pid) setRunPid(config.agentsStateFile, runId, child.pid);

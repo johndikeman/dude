@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#0b0d12">
+  <title>dude2 session reviewer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="list-view">
+      <header class="list-head">
+        <h1>session review</h1>
+        <div class="list-tools">
+          <input id="session-search" type="search" placeholder="search sessions" autocomplete="off">
+          <label class="toggle"><input id="needs-review" type="checkbox"> needs review</label>
+        </div>
+        <p id="stats-line" class="muted"></p>
+      </header>
+      <div id="session-list" class="session-list"></div>
+    </section>
+
+    <section id="review-view" class="hidden">
+      <header id="sticky-header">
+        <button id="back-button" aria-label="back to list">‹</button>
+        <div class="review-meta">
+          <strong id="session-title">session</strong>
+          <span id="session-sub" class="muted"></span>
+        </div>
+        <div class="review-cost">
+          <span id="accumulated-cost">$0.00</span>
+          <span id="card-index" class="muted">0 / 0</span>
+        </div>
+        <div id="rating-control" aria-label="session rating"></div>
+      </header>
+      <p id="swipe-hint">swipe right to annotate · up/down to move · ←/→ keys on desktop</p>
+      <div id="card-track" tabindex="0"></div>
+    </section>
+
+    <aside id="annotation-drawer" class="hidden" aria-hidden="true">
+      <div class="drawer-handle"></div>
+      <h2 id="drawer-title">annotate item</h2>
+      <div id="item-rating" class="rating-row"></div>
+      <div id="item-tags" class="tag-row"></div>
+      <textarea id="item-note" rows="3" placeholder="note (optional)"></textarea>
+      <div class="drawer-actions">
+        <button id="drawer-cancel" class="secondary">cancel</button>
+        <button id="drawer-save">save</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="vendor/gsap.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

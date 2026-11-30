@@ -95,6 +95,7 @@ export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = f
   const drop = {
     ...(purpose ? { purpose } : {}),
     context,
+    ...(env.DUDE2_RUN_ID ? { parentRunId: env.DUDE2_RUN_ID } : {}),
     trigger,
     ...(channelId ? { channelId } : {}),
   };

@@ -71,6 +71,7 @@ import {
 import { writeRunResult } from "./run-result.js";
 import { createRequire } from "module";
 import { fileDiscordSend } from "./dude2/api-extension.js";
+import { sessionCreateOptions } from "./dude2/run-executor.js";
 
 const require = createRequire(import.meta.url);
 
@@ -707,7 +708,11 @@ async function runCycle(message = null, sessionFileToResume = null) {
     );
     log(`runCycle: opened existing session ${sessionFileToResume}`);
   } else {
-    sessionManager = SessionManager.create(cwd, paths.piSessionDir);
+    sessionManager = SessionManager.create(
+      cwd,
+      paths.piSessionDir,
+      sessionCreateOptions(process.env),
+    );
     log(`runCycle: created new session in ${paths.piSessionDir}`);
   }
   const { session } = await createAgentSession({

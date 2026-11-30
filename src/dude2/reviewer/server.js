@@ -1,0 +1,257 @@
+/**
+ * session reviewer http server — node stdlib only (no express, no npm).
+ *
+ * binds 127.0.0.1 only; tailscale serve provides transport. auth is optional
+ * (tailnet-only by default, bearer token if DUDE2_REVIEW_TOKEN is set).
+ * serves the mobile SPA and a small JSON api over the review db.
+ */
+
+import fs from "fs";
+import http from "http";
+import path from "path";
+import { fileURLToPath } from "url";
+import {
+  listSessions,
+  getSession,
+  getItem,
+  annotateSession,
+  annotateItem,
+  buildTree,
+  stats,
+} from "./store.js";
+import { truncatePreview } from "./parse.js";
+
+const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(MODULE_DIR, "public");
+const PREVIEW_LIMIT = 8192;
+const FULL_LIMIT = 32768;
+const BODY_LIMIT = 1_000_000;
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+};
+
+function json(res, status, body) {
+  const payload = JSON.stringify(body);
+  res.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "content-length": Buffer.byteLength(payload),
+    "cache-control": "no-store",
+  });
+  res.end(payload);
+}
+
+function cookieValue(header, name) {
+  for (const part of String(header ?? "").split(";")) {
+    const [k, ...rest] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(rest.join("="));
+  }
+  return null;
+}
+
+function authorized(cfg, req) {
+  if (!cfg.reviewToken) return true;
+  const auth = req.headers.authorization ?? "";
+  if (auth === `Bearer ${cfg.reviewToken}`) return true;
+  return cookieValue(req.headers.cookie, "review_token") === cfg.reviewToken;
+}
+
+function readBody(req, limit = BODY_LIMIT) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    let tooLarge = false;
+    const chunks = [];
+    req.on("data", (chunk) => {
+      if (tooLarge) return; // drain the rest so the 413 can be written
+      size += chunk.length;
+      if (size > limit) {
+        tooLarge = true;
+        chunks.length = 0;
+        const err = new Error("payload too large");
+        err.status = 413;
+        reject(err);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      if (!raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        const err = new Error("invalid json");
+        err.status = 400;
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+/**
+ * cap an item for the detail/list payload. keeps small fixtures intact, drops
+ * full-body fields, and guarantees the serialized item stays <= 8 KB.
+ */
+export function previewItem(item, limit = PREVIEW_LIMIT) {
+  const clone = JSON.parse(JSON.stringify(item));
+  delete clone.fullText;
+  delete clone.fullThinking;
+  if (typeof clone.text === "string") clone.text = truncatePreview(clone.text, Math.min(limit - 512, 4096));
+  if (typeof clone.thinking === "string") clone.thinking = truncatePreview(clone.thinking, 2048);
+  if (typeof clone.arguments !== "undefined") {
+    const s = JSON.stringify(clone.arguments);
+    if (s && s.length > 2048) clone.arguments = truncatePreview(s, 2048);
+  }
+  if (clone.result) {
+    const full = clone.result.text ?? clone.result.preview ?? "";
+    clone.result.preview = truncatePreview(full, Math.min(limit - 1024, 4096));
+    clone.result.truncated = Boolean(clone.result.truncated) || full.length > clone.result.preview.length;
+    delete clone.result.text;
+  }
+  if (Buffer.byteLength(JSON.stringify(clone)) <= limit) return clone;
+  return {
+    id: clone.id,
+    kind: clone.kind,
+    ts: clone.ts,
+    model: clone.model ?? null,
+    annotation: clone.annotation ?? null,
+    preview: truncatePreview(JSON.stringify(clone), limit - 64),
+    truncated: true,
+  };
+}
+
+/** cap an item for the lazy full-body endpoint (32 KB per string body). */
+export function fullItem(item, limit = FULL_LIMIT) {
+  const clone = JSON.parse(JSON.stringify(item));
+  if (typeof clone.text === "string") clone.text = truncatePreview(clone.text, limit);
+  if (typeof clone.fullText === "string") clone.fullText = truncatePreview(clone.fullText, limit);
+  if (typeof clone.thinking === "string") clone.thinking = truncatePreview(clone.thinking, limit);
+  if (typeof clone.fullThinking === "string") clone.fullThinking = truncatePreview(clone.fullThinking, limit);
+  if (clone.result) {
+    if (typeof clone.result.text === "string") clone.result.text = truncatePreview(clone.result.text, limit);
+    if (typeof clone.result.preview === "string") clone.result.preview = truncatePreview(clone.result.preview, limit);
+  }
+  return clone;
+}
+
+function serveStatic(req, res, urlPath, fsMod) {
+  const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+  // shared.js is the one module shared verbatim with node; serve it from the
+  // module dir instead of duplicating it into public/.
+  const full = rel === "shared.js" ? path.join(MODULE_DIR, "shared.js") : path.resolve(PUBLIC_DIR, rel);
+  if (rel !== "shared.js" && !full.startsWith(PUBLIC_DIR + path.sep)) return json(res, 404, { error: "not found" });
+  let data;
+  try {
+    data = fsMod.readFileSync(full);
+  } catch {
+    return json(res, 404, { error: "not found" });
+  }
+  const ext = path.extname(full).toLowerCase();
+  res.writeHead(200, {
+    "content-type": MIME[ext] ?? "application/octet-stream",
+    "content-length": data.length,
+    "cache-control": "no-cache",
+  });
+  res.end(data);
+}
+
+/** create the server. port 0 is allowed for ephemeral tests. */
+export function createServer({ cfg, db, fsMod = fs }) {
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const p = decodeURIComponent(url.pathname);
+    if (!authorized(cfg, req)) return json(res, 401, { error: "unauthorized" });
+    try {
+      if (req.method === "GET" && p === "/api/sessions") {
+        return json(res, 200, {
+          sessions: listSessions(db, {
+            query: url.searchParams.get("q") || null,
+            sort: url.searchParams.get("sort") || "newest",
+            needsReview: url.searchParams.get("needsReview") === "1" || url.searchParams.get("stage") === "needs-review",
+          }),
+        });
+      }
+      if (req.method === "GET" && p === "/api/tree") {
+        return json(res, 200, { tree: buildTree(db) });
+      }
+      if (req.method === "GET" && p === "/api/stats") {
+        return json(res, 200, stats(db));
+      }
+      let m = p.match(/^\/api\/sessions\/([^/]+)$/);
+      if (req.method === "GET" && m) {
+        const got = getSession(db, m[1]);
+        if (!got) return json(res, 404, { error: "session not found" });
+        return json(res, 200, {
+          session: got.session,
+          items: got.items.map((i) => previewItem(i)),
+        });
+      }
+      m = p.match(/^\/api\/sessions\/([^/]+)\/items\/([^/]+)$/);
+      if (req.method === "GET" && m) {
+        const item = getItem(db, m[1], m[2]);
+        if (!item) return json(res, 404, { error: "item not found" });
+        return json(res, 200, { item: fullItem(item) });
+      }
+      m = p.match(/^\/api\/sessions\/([^/]+)\/rating$/);
+      if (req.method === "POST" && m) {
+        const body = await readBody(req);
+        if (body.rating == null && body.reviewed !== true) {
+          return json(res, 400, { error: "rating or reviewed is required" });
+        }
+        try {
+          const session = annotateSession(
+            db,
+            m[1],
+            { rating: body.rating ?? null, notes: body.notes ?? null, reviewed: body.reviewed === true },
+            { cfg, openDb: undefined },
+          );
+          if (!session) return json(res, 404, { error: "session not found" });
+          return json(res, 200, { session });
+        } catch (e) {
+          if (e instanceof RangeError) return json(res, 400, { error: e.message });
+          throw e;
+        }
+      }
+      m = p.match(/^\/api\/sessions\/([^/]+)\/items\/([^/]+)\/annotation$/);
+      if (req.method === "POST" && m) {
+        const body = await readBody(req);
+        try {
+          const item = annotateItem(db, m[1], m[2], {
+            rating: body.rating ?? null,
+            tags: body.tags ?? [],
+            note: body.note ?? null,
+          });
+          if (!item) return json(res, 404, { error: "item not found" });
+          return json(res, 200, { item: previewItem(item) });
+        } catch (e) {
+          if (e instanceof RangeError) return json(res, 400, { error: e.message });
+          throw e;
+        }
+      }
+      if (req.method === "GET" && !p.startsWith("/api/")) {
+        return serveStatic(req, res, p, fsMod);
+      }
+      return json(res, 404, { error: "not found" });
+    } catch (e) {
+      if (e?.status) return json(res, e.status, { error: e.message });
+      return json(res, 500, { error: e?.message || "internal error" });
+    }
+  });
+  return {
+    server,
+    listen(port = cfg.reviewPort ?? 4723, host = "127.0.0.1") {
+      return new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, host, () => resolve(server.address()));
+      });
+    },
+    close() {
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+}
