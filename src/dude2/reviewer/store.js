@@ -388,8 +388,7 @@ export function listSessions(
   return sessions;
 }
 
-export function buildTree(db) {
-  const sessions = listSessions(db, {});
+export function buildTree(db, sessions = listSessions(db, {})) {
   const byId = new Map(sessions.map((s) => [s.sessionId, s]));
   const byRun = new Map();
   for (const s of sessions) if (s.runId && !byRun.has(s.runId)) byRun.set(s.runId, s);
@@ -412,6 +411,30 @@ export function buildTree(db) {
   }
   const node = (s) => ({ session: s, children: (children.get(s.sessionId) ?? []).map(node) });
   return roots.map(node);
+}
+
+/**
+ * Same tree shape as buildTree, but nodes carry only session ids. The overview
+ * endpoint already sends the full session list, so repeating every session in
+ * the tree roughly doubles the initial payload.
+ */
+export function buildTreeRefs(db, sessions = listSessions(db, {})) {
+  const refs = (nodes) =>
+    nodes.map((node) => ({
+      id: node.session.sessionId,
+      children: refs(node.children),
+    }));
+  return refs(buildTree(db, sessions));
+}
+
+/** one request for the reviewer's initial screen: list + compact tree + stats. */
+export function overview(db, opts = {}) {
+  const sessions = listSessions(db, opts);
+  return {
+    sessions,
+    tree: buildTreeRefs(db, sessions),
+    stats: stats(db),
+  };
 }
 
 function validateRating(rating) {

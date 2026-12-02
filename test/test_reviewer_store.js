@@ -18,6 +18,8 @@ import {
   annotateItem,
   saveProgress,
   buildTree,
+  buildTreeRefs,
+  overview,
   stats,
   mirrorToRunLogs,
 } from "../src/dude2/reviewer/store.js";
@@ -220,6 +222,34 @@ test("buildTree: header parentSession nests child; parent_run_id fallback; orpha
   syncSessions(cfg, db);
   const parent = buildTree(db).find((n) => n.session.sessionId === "sess-parent");
   assert.ok(parent.children.some((c) => c.session.sessionId === "sess-fallback"));
+});
+
+test("overview returns one list + compact tree + stats payload", (t) => {
+  const { cfg } = fresh(t);
+  const db = openReviewDb(cfg);
+  const parentFile = putSession(cfg, "run-parent", "sess-parent", fixture("happy-session.jsonl").replace(/sess-happy/g, "sess-parent"));
+  const childText = fixture("child-session.jsonl").replace(
+    "/home/x/.config/dude2/sessions/run-parent/2026-11-30T09-00-00-000Z_sess-parent.jsonl",
+    parentFile,
+  );
+  putSession(cfg, "run-child", "sess-child", childText);
+  syncSessions(cfg, db);
+
+  const data = overview(db);
+  assert.equal(data.sessions.length, 2);
+  assert.equal(data.stats.sessions, 2);
+  const root = data.tree.find((n) => n.id === "sess-parent");
+  assert.ok(root);
+  assert.deepEqual(root.children.map((c) => c.id), ["sess-child"]);
+  assert.equal(root.session, undefined, "overview tree is compact refs");
+  assert.deepEqual(buildTreeRefs(db)[0].id, "sess-parent");
+  // the reviewer derives version pills/filters + per-node session lookups from
+  // the single /api/overview response, so it must carry the same shape as
+  // /api/sessions (regression: the batch-load switch dropped renderVersionOptions).
+  for (const session of data.sessions) {
+    assert.equal(typeof session.sessionId, "string");
+    assert.ok(Array.isArray(session.dudeVersions));
+  }
 });
 
 test("v1 import is on by default, labeled v1, read-only, and disableable", (t) => {
