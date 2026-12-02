@@ -16,6 +16,11 @@ import {
   progressPercent,
   progressLabel,
   resumeIndex,
+  shortHash,
+  sessionVersions,
+  versionTimeline,
+  resolveVersionHash,
+  filterByHash,
 } from "../src/dude2/reviewer/shared.js";
 
 test("formatUsd: zero, cents, sub-cent, micro-cent", () => {
@@ -75,6 +80,45 @@ test("juiceEnabled honors reduced-motion and ?juice=off", () => {
   assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: "off" }), false);
   assert.equal(juiceEnabled({ reducedMotion: false, juiceParam: null }), true);
   assert.equal(juiceEnabled({}), true);
+});
+
+test("version helpers: short hash, timeline order, prefix resolution", () => {
+  assert.equal(shortHash("abcdef1234567890"), "abcdef12");
+  assert.equal(shortHash(null), "");
+
+  const sessions = [
+    { sessionId: "old", startedAt: "2026-12-01T10:00:00Z", dudeVersions: ["aaa111"] },
+    { sessionId: "spans", startedAt: "2026-12-01T10:30:00Z", dudeVersions: ["aaa111", "ccc333"] },
+    { sessionId: "new", startedAt: "2026-12-01T11:00:00Z", dudeVersions: ["bbb222"] },
+    { sessionId: "none", startedAt: "2026-12-01T12:00:00Z", dudeVersions: [] },
+  ];
+  assert.deepEqual(sessionVersions(sessions[1]), ["aaa111", "ccc333"]);
+  assert.deepEqual(sessionVersions({ dudeVersion: "x, y,x" }), ["x", "y"]);
+
+  const timeline = versionTimeline(sessions);
+  assert.deepEqual(timeline.map((v) => v.hash), ["aaa111", "ccc333", "bbb222"]);
+  assert.equal(timeline[0].count, 2);
+  assert.equal(timeline[0].firstSeen, "2026-12-01T10:00:00.000Z");
+  assert.equal(resolveVersionHash("ccc", timeline), "ccc333");
+  assert.equal(resolveVersionHash("ccc333", timeline), "ccc333");
+  assert.equal(resolveVersionHash("nope", timeline), null);
+});
+
+test("filterByHash: before/after/only span boundaries and prefix search", () => {
+  const sessions = [
+    { sessionId: "old", startedAt: "2026-12-01T10:00:00Z", dudeVersions: ["aaa111"] },
+    { sessionId: "spans", startedAt: "2026-12-01T10:30:00Z", dudeVersions: ["aaa111", "ccc333"] },
+    { sessionId: "new", startedAt: "2026-12-01T11:00:00Z", dudeVersions: ["bbb222"] },
+    { sessionId: "none", startedAt: "2026-12-01T12:00:00Z", dudeVersions: [] },
+  ];
+  const ids = (list) => list.map((s) => s.sessionId);
+  assert.deepEqual(ids(filterByHash(sessions, { before: "ccc" })), ["old", "spans"]);
+  assert.deepEqual(ids(filterByHash(sessions, { after: "ccc" })), ["new"]);
+  assert.deepEqual(ids(filterByHash(sessions, { after: "aaa111" })), ["spans", "new"]);
+  assert.deepEqual(ids(filterByHash(sessions, { only: "ccc333" })), ["spans"]);
+  assert.deepEqual(ids(filterByHash(sessions, { contains: "bbb" })), ["new"]);
+  assert.deepEqual(ids(filterByHash(sessions, { before: "nope" })), []);
+  assert.deepEqual(ids(filterByHash(sessions, {})), ids(sessions));
 });
 
 test("progress: percent, label, and resume index clamp to current items", () => {

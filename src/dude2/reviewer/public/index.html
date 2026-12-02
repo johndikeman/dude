@@ -16,6 +16,19 @@
           <input id="session-search" type="search" placeholder="search sessions" autocomplete="off">
           <label class="toggle"><input id="needs-review" type="checkbox"> needs review</label>
         </div>
+        <div class="list-tools hash-tools">
+          <label class="hash-wrap" title="filter by dude revision">
+            <span class="hash-prefix">rev</span>
+            <input id="hash-filter" type="search" list="hash-options" placeholder="any hash" autocomplete="off" spellcheck="false">
+            <datalist id="hash-options"></datalist>
+          </label>
+          <select id="hash-direction" aria-label="revision filter direction">
+            <option value="contains">matching</option>
+            <option value="before">before</option>
+            <option value="after">after</option>
+            <option value="only">only</option>
+          </select>
+        </div>
         <p id="stats-line" class="muted"></p>
       </header>
       <div id="session-list" class="session-list"></div>
