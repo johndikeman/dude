@@ -26,6 +26,10 @@
           browserEnv = [
             "FONTCONFIG_FILE=${self.packages.${pkgs.stdenv.hostPlatform.system}.browser-env}/fonts.conf"
           ];
+          # revision baked into the store path for session version stamping;
+          # dirtyRev is already a full hash with a -dirty suffix.
+          sourceRev = self.rev or (self.dirtyRev or "unknown");
+          sourceShortRev = self.shortRev or "unknown";
         in
         {
           # pi-gemini-batch is packaged separately because a github: dependency
@@ -55,6 +59,12 @@
             dontNpmBuild = true;
             postInstall = ''
               cp .opvars $out/.opvars
+              # bake the flake revision into the store path: a fetchFromGitHub
+              # source has no .git, but every session file needs to name the
+              # dude version that produced it (src/dude2/version.js).
+              printf '{"rev":"%s","shortRev":"%s","source":"flake"}\n' \
+                "${sourceRev}" "${sourceShortRev}" \
+                > $out/lib/node_modules/dude-agent/.dude-version.json
               mkdir -p $out/lib/node_modules/dude-agent/node_modules
               ln -sfn ${self.packages.${pkgs.stdenv.hostPlatform.system}.pi-gemini-batch}/lib/node_modules/pi-gemini-batch \
                 $out/lib/node_modules/dude-agent/node_modules/pi-gemini-batch
