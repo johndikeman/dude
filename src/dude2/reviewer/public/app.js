@@ -18,6 +18,9 @@ import {
   onCardActive,
   onAnnotationOpen,
   onAnnotationClose,
+  onAnnotationTrackOpen,
+  onAnnotationTrackClose,
+  onAnnotationSnap,
   onScreenTransition,
   onSessionRated,
   onCostTick,
@@ -335,7 +338,7 @@ async function rateSession(rating, reviewed = false) {
   }
 }
 
-function openDrawer(index, { direction = "right" } = {}) {
+function openDrawer(index, { direction = "right", dragProgress = null } = {}) {
   const item = state.items[index];
   if (!item) return;
   state.drawerItem = item;
@@ -370,7 +373,8 @@ function openDrawer(index, { direction = "right" } = {}) {
   const drawer = $("annotation-drawer");
   drawer.classList.remove("hidden");
   drawer.setAttribute("aria-hidden", "false");
-  onAnnotationOpen(drawer, { direction: state.drawerDirection });
+  if (dragProgress != null) onAnnotationTrackOpen(drawer, dragProgress);
+  else onAnnotationOpen(drawer, { direction: state.drawerDirection });
 }
 
 function closeDrawer(direction = state.drawerDirection, { immediate = false } = {}) {
@@ -453,23 +457,57 @@ async function backToList() {
 
 // pointer swipe: native vertical scroll; horizontal right -> annotate, left -> list.
 // touch-action: pan-y in css keeps the browser from stealing horizontal gestures.
+// the annotation sheet follows the finger while swiping right, and swiping
+// left on the open sheet pushes it back out (left = go back).
 function wireGestures() {
   const track = $("card-track");
+  const drawer = $("annotation-drawer");
+  const clamp01 = (n) => Math.min(1, Math.max(0, n));
   let start = null;
   let last = null;
   let pointerId = null;
+  let cardDrag = null;
+  let drawerStart = null;
+  let drawerLast = null;
+  let drawerPointerId = null;
+  let drawerDragging = false;
+
+  const drawerWidth = () => drawer.offsetWidth || Math.min(window.innerWidth, 480) || 320;
+  const openProgress = (x) => clamp01((x - start.x) / Math.min(drawerWidth() * 0.6, 280));
+  const hideDrawer = () => {
+    drawer.classList.add("hidden");
+    drawer.setAttribute("aria-hidden", "true");
+  };
+  const settleCardDrag = (p) => {
+    const drag = cardDrag;
+    cardDrag = null;
+    if (!drag?.opened || !p || !start) return false;
+    const dx = p.x - start.x;
+    const progress = openProgress(p.x);
+    const open = progress >= 0.25 || dx >= 56;
+    if (!open) state.drawerItem = null;
+    onAnnotationSnap(drawer, { open, onComplete: open ? undefined : hideDrawer });
+    return true;
+  };
 
   const finish = (point) => {
     if (!start) return;
     const s = start;
     const p = point ?? last;
+    const wasDragging = settleCardDrag(p);
     start = null;
     last = null;
     pointerId = null;
-    if (!p) return;
+    if (!p || wasDragging) return;
     const decision = swipeDecision({ dx: p.x - s.x, dy: p.y - s.y });
+    // with the sheet open, left goes back one level (close the sheet) rather
+    // than jumping all the way out to the session list.
+    if (state.drawerItem) {
+      if (decision === "back") closeDrawer("left");
+      return;
+    }
     if (decision === "annotate") {
-      openDrawer(s.index ?? state.activeIndex, { direction: p.x >= s.x ? "right" : "left" });
+      openDrawer(s.index ?? state.activeIndex, { direction: "right" });
     }
     else if (decision === "back") backToList();
   };
@@ -479,6 +517,7 @@ function wireGestures() {
     const card = e.target?.closest?.(".card");
     start = { x: e.clientX, y: e.clientY, index: card ? Number(card.dataset.index) : state.activeIndex };
     last = { ...start };
+    cardDrag = null;
     pointerId = e.pointerId;
     // explicit capture keeps pointerup on the track even when the finger
     // leaves a card mid-swipe (mobile safari sometimes drops it otherwise).
@@ -489,6 +528,15 @@ function wireGestures() {
   track.addEventListener("pointermove", (e) => {
     if (!start || e.pointerId !== pointerId) return;
     last = { x: e.clientX, y: e.clientY };
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    // reveal the sheet as soon as the gesture is clearly horizontal-right,
+    // then let it track the finger instead of waiting for pointerup.
+    if (!cardDrag && dx > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+      openDrawer(start.index ?? state.activeIndex, { direction: "right", dragProgress: 0 });
+      cardDrag = { opened: true };
+    }
+    if (cardDrag?.opened) onAnnotationTrackOpen(drawer, openProgress(e.clientX));
   });
   track.addEventListener("pointerup", (e) => {
     if (!pointerId || e.pointerId !== pointerId) return;
@@ -496,6 +544,47 @@ function wireGestures() {
   });
   track.addEventListener("pointercancel", () => finish(last));
   track.addEventListener("lostpointercapture", () => finish(last));
+
+  // swipe-left on the open annotation sheet = go back to the card view.
+  const finishDrawer = (point) => {
+    if (!drawerStart) return;
+    const p = point ?? drawerLast ?? drawerStart;
+    const dx = p.x - drawerStart.x;
+    const wasDragging = drawerDragging;
+    drawerStart = null;
+    drawerLast = null;
+    drawerPointerId = null;
+    drawerDragging = false;
+    if (!wasDragging) return;
+    const progress = clamp01(-dx / drawerWidth());
+    if (progress >= 0.25 || dx <= -56) closeDrawer("left");
+    else onAnnotationSnap(drawer, { open: true });
+  };
+  drawer.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.target?.closest?.("textarea, input, button, a")) return;
+    drawerStart = { x: e.clientX, y: e.clientY };
+    drawerLast = { ...drawerStart };
+    drawerPointerId = e.pointerId;
+    drawerDragging = false;
+    try {
+      drawer.setPointerCapture(e.pointerId);
+    } catch {}
+  });
+  drawer.addEventListener("pointermove", (e) => {
+    if (!drawerStart || e.pointerId !== drawerPointerId) return;
+    drawerLast = { x: e.clientX, y: e.clientY };
+    const dx = e.clientX - drawerStart.x;
+    const dy = e.clientY - drawerStart.y;
+    if (!drawerDragging && dx < -8 && Math.abs(dx) > Math.abs(dy) * 1.15) drawerDragging = true;
+    if (drawerDragging) onAnnotationTrackClose(drawer, clamp01(-dx / drawerWidth()));
+  });
+  drawer.addEventListener("pointerup", (e) => {
+    if (!drawerPointerId || e.pointerId !== drawerPointerId) return;
+    finishDrawer({ x: e.clientX, y: e.clientY });
+  });
+  drawer.addEventListener("pointercancel", () => finishDrawer(drawerLast));
+  drawer.addEventListener("lostpointercapture", () => finishDrawer(drawerLast));
 
   window.addEventListener("keydown", (e) => {
     if ($("review-view").classList.contains("hidden")) return;
@@ -506,7 +595,7 @@ function wireGestures() {
     }
     if (e.key === "ArrowLeft") {
       e.preventDefault();
-      return backToList();
+      return state.drawerItem ? closeDrawer("left") : backToList();
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();

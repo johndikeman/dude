@@ -212,13 +212,20 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(juice, /onScreenTransition/);
   assert.match(juice, /onAnnotationOpen[\s\S]*direction/);
   assert.match(juice, /onAnnotationClose/);
+  // the sheet must track the finger in both directions, not just snap in
+  assert.match(juice, /onAnnotationTrackOpen/);
+  assert.match(juice, /onAnnotationTrackClose/);
+  assert.match(juice, /onAnnotationSnap/);
   const css = await (await h.req("/style.css")).text();
   // horizontal swipes must stay ours; without this mobile browsers eat them
   assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);
+  assert.match(css, /#annotation-drawer[^}]*touch-action:\s*pan-y/s);
   assert.match(css, /\.progress-track/);
   const appjs = await (await h.req("/app.js")).text();
   assert.match(appjs, /setPointerCapture/);
   assert.match(appjs, /pointercancel/);
+  // left swipe on the open sheet closes it (go back), not just back-to-list
+  assert.match(appjs, /closeDrawer\("left"\)/);
   assert.match(appjs, /\/progress/);
   assert.match(appjs, /resumeIndex/);
   const gsap = await (await h.req("/vendor/gsap.min.js")).text();
