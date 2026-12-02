@@ -91,6 +91,20 @@ test("sync parses, caches, skips unchanged, updates changed, prunes deleted", (t
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM items").get().n, 0);
 });
 
+test("sync persists the dude version from header and resume entries", (t) => {
+  const { cfg } = fresh(t);
+  const db = openReviewDb(cfg);
+  const entries = [
+    { type: "session", version: 3, id: "sess-versioned", timestamp: "2026-12-01T10:00:00Z", cwd: "/tmp", dudeVersion: "abc123" },
+    { type: "custom", id: "c1", parentId: null, timestamp: "2026-12-01T10:00:01Z", customType: "dude_version", data: { hash: "def456" } },
+  ];
+  putSession(cfg, "run-versioned", "sess-versioned", entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  syncSessions(cfg, db);
+  const session = listSessions(db)[0];
+  assert.equal(session.dudeVersion, "abc123,def456");
+  assert.deepEqual(session.dudeVersions, ["abc123", "def456"]);
+});
+
 test("missing session dir: empty sync, no throw", (t) => {
   const { cfg } = fresh(t);
   fs.rmSync(cfg.sessionDir, { recursive: true, force: true });

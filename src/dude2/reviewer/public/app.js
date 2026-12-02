@@ -88,6 +88,10 @@ function rowFor(session, isChild = false) {
   const rating = session.rating != null ? chip(`${session.rating}/10`, "rating") : "";
   const unreviewed = session.reviewed ? "" : chip("needs review", "unreviewed");
   const v1 = session.source === "v1" ? chip("v1", "v1") : "";
+  const versionExtra = (session.dudeVersions?.length ?? 0) > 1 ? ` +${session.dudeVersions.length - 1}` : "";
+  const version = session.dudeVersion
+    ? chip(`dude ${session.dudeVersion.slice(0, 8)}${versionExtra}`, "version")
+    : "";
   const model = session.models?.[0] ?? "unknown";
   const name = session.runId || session.sessionId;
   const progress = session.progress ?? { total: session.itemCount ?? 0 };
@@ -97,7 +101,7 @@ function rowFor(session, isChild = false) {
       <div class="session-name">${escapeHtml(name)}</div>
       <div class="session-badge">${v1}${rating}${unreviewed}</div>
       <div class="session-meta">
-        ${chip(model)} ${chip(formatUsd(session.costUsd))} ${chip(formatDuration(
+        ${version} ${chip(model)} ${chip(formatUsd(session.costUsd))} ${chip(formatDuration(
           Date.parse(session.endedAt ?? 0) - Date.parse(session.startedAt ?? 0) || 0,
         ))}
         ${session.turns} turns · ${session.toolCalls} tools${session.errors ? ` · ${session.errors} errors` : ""}
@@ -421,7 +425,7 @@ async function openSession(sessionId) {
   state.activeIndex = resume;
   state.lastCost = 0;
   $("session-title").textContent = session.runId || session.sessionId;
-  $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}`;
+  $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${session.dudeVersion ? ` · dude ${session.dudeVersion.slice(0, 8)}` : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
   showScreen("review", "forward");
   renderSessionRating();

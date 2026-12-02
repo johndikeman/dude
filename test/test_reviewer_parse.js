@@ -81,6 +81,17 @@ test("error fixture: fallback model, zero cost with no usage, errored + orphan r
   assert.equal(orphan.orphan, true);
 });
 
+test("dude version: header hash plus resume custom entries are collected", () => {
+  const p = parseSession([
+    { type: "session", version: 3, id: "sess-v", timestamp: "2026-12-01T10:00:00Z", cwd: "/tmp", dudeVersion: "abc123" },
+    { type: "custom", id: "c1", parentId: null, timestamp: "2026-12-01T10:00:01Z", customType: "dude_version", data: { hash: "def456" } },
+    { type: "custom", id: "c2", parentId: "c1", timestamp: "2026-12-01T10:00:02Z", customType: "dude_version", data: { hash: "abc123" } },
+  ]);
+  assert.equal(p.dudeVersion, "abc123");
+  assert.deepEqual(p.dudeVersions, ["abc123", "def456"]);
+  assert.equal(sessionSummary(p).dudeVersion, "abc123");
+});
+
 test("child fixture: parentSession path becomes parent session id", () => {
   const p = parseSession(fixture("child-session.jsonl"));
   assert.match(p.parentSessionPath, /_sess-parent\.jsonl$/);

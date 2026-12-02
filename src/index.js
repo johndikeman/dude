@@ -74,6 +74,7 @@ import { writeRunResult } from "./run-result.js";
 import { createRequire } from "module";
 import { fileDiscordSend } from "./dude2/api-extension.js";
 import { sessionCreateOptions } from "./dude2/run-executor.js";
+import { stampSessionVersion } from "./dude2/version.js";
 
 const require = createRequire(import.meta.url);
 
@@ -722,12 +723,20 @@ async function runCycle(message = null, sessionFileToResume = null) {
       paths.piSessionDir,
     );
     log(`runCycle: opened existing session ${sessionFileToResume}`);
+    // resumed sessions already have a header on disk: record the current
+    // revision as an extra entry instead of trying to mutate the header.
+    const version = stampSessionVersion(sessionManager, { mode: "resume", log });
+    if (version) log(`runCycle: stamped resumed session with dudeVersion=${version}`);
   } else {
     sessionManager = SessionManager.create(
       cwd,
       paths.piSessionDir,
       sessionCreateOptions(process.env),
     );
+    // new sessions carry the running dude revision in the header, so the
+    // reviewer can split runs before/after a code change.
+    const version = stampSessionVersion(sessionManager, { mode: "create", log });
+    if (version) log(`runCycle: stamped new session with dudeVersion=${version}`);
     log(`runCycle: created new session in ${paths.piSessionDir}`);
   }
   const { session } = await createAgentSession({

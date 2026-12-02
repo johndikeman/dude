@@ -288,6 +288,20 @@ export function parseSession(input) {
   const header = entries.find((e) => e?.type === "session") ?? {};
   const items = buildItems(entries);
   const models = modelsOf(entries);
+  const dudeVersions = [];
+  const addVersion = (value) => {
+    if (typeof value !== "string" || !value.trim()) return;
+    const hash = value.trim();
+    if (!dudeVersions.includes(hash)) dudeVersions.push(hash);
+  };
+  // new sessions stamp the header; resumed sessions append one custom entry
+  // per run so a session that spans a code change keeps both revisions.
+  addVersion(header.dudeVersion);
+  for (const entry of entries) {
+    if (entry?.type === "custom" && entry.customType === "dude_version") {
+      addVersion(entry.data?.hash);
+    }
+  }
 
   let costUsd = 0;
   let inputTokens = 0;
@@ -324,6 +338,8 @@ export function parseSession(input) {
     startedAt,
     endedAt,
     models,
+    dudeVersion: dudeVersions[0] ?? null,
+    dudeVersions,
     costUsd,
     inputTokens,
     outputTokens,
@@ -339,6 +355,7 @@ export function sessionSummary(parsed) {
   return {
     sessionId: parsed.sessionId,
     models: parsed.models,
+    dudeVersion: parsed.dudeVersion,
     model: parsed.models[0] ?? "unknown",
     costUsd: parsed.costUsd,
     startedAt: parsed.startedAt,
