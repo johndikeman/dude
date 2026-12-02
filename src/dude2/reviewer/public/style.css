@@ -106,7 +106,7 @@ button.secondary { background: var(--panel-2); color: var(--fg); }
   position: fixed; z-index: 20; right: 0; bottom: 0; width: min(100%, 480px); max-height: 82svh; overflow: auto;
   background: #121722; border: 1px solid #2a3650; border-right: 0; border-radius: 22px 0 0 22px;
   padding: 10px 16px calc(env(safe-area-inset-bottom) + 18px); box-shadow: -20px 0 60px rgba(0,0,0,.5);
-  will-change: transform;
+  will-change: transform; touch-action: pan-y; overscroll-behavior: contain;
 }
 .drawer-handle { width: 46px; height: 5px; border-radius: 999px; background: #2c3852; margin: 2px auto 12px; }
 #annotation-drawer h2 { margin: 0 0 10px; font-size: 1rem; }

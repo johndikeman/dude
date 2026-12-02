@@ -72,6 +72,7 @@ export function onAnnotationClose(el, { direction = "right", onComplete } = {}) 
   }
   const dir = direction === "left" ? -1 : 1;
   gsap.killTweensOf(el);
+  gsap.set(el, { transformOrigin: dir > 0 ? "right center" : "left center" });
   const tl = gsap.to(el, {
     xPercent: dir * 100,
     rotation: dir * 2,
@@ -79,6 +80,65 @@ export function onAnnotationClose(el, { direction = "right", onComplete } = {}) 
     duration: 0.22,
     ease: "power2.in",
     onComplete,
+  });
+  track(tl);
+  return tl;
+}
+
+const clamp01 = (n) => Math.min(1, Math.max(0, Number(n) || 0));
+
+/**
+ * live-follow while the card track is dragged right. `progress` 0 = fully
+ * hidden off the right edge, 1 = fully open. Called on every pointermove so
+ * the sheet tracks the finger instead of jumping in after the gesture ends.
+ */
+export function onAnnotationTrackOpen(el, progress = 0) {
+  if (!enabled || !gsap || !el) return;
+  const t = clamp01(progress);
+  gsap.killTweensOf(el);
+  gsap.set(el, {
+    transformOrigin: "right center",
+    xPercent: (1 - t) * 100,
+    rotation: (1 - t) * 3,
+    opacity: 0.35 + 0.65 * t,
+  });
+}
+
+/**
+ * live-follow while an open sheet is dragged left. `progress` 0 = open,
+ * 1 = fully off the left edge. swiping left pushes the menu back/out.
+ */
+export function onAnnotationTrackClose(el, progress = 0) {
+  if (!enabled || !gsap || !el) return;
+  const t = clamp01(progress);
+  gsap.killTweensOf(el);
+  gsap.set(el, {
+    transformOrigin: "left center",
+    xPercent: -t * 100,
+    rotation: -t * 2,
+    opacity: 1 - 0.65 * t,
+  });
+}
+
+/**
+ * settle a partially dragged sheet. `open` snaps it back to rest; otherwise
+ * it continues off the right edge and calls onComplete. Direction is always
+ * right here because opening starts from the right edge.
+ */
+export function onAnnotationSnap(el, { open = true, onComplete } = {}) {
+  if (!enabled || !gsap || !el) {
+    if (!open) onComplete?.();
+    return null;
+  }
+  gsap.killTweensOf(el);
+  gsap.set(el, { transformOrigin: "right center" });
+  const tl = gsap.to(el, {
+    xPercent: open ? 0 : 100,
+    rotation: open ? 0 : 3,
+    opacity: open ? 1 : 0,
+    duration: open ? 0.24 : 0.2,
+    ease: open ? "power2.out" : "power2.in",
+    onComplete: open ? undefined : onComplete,
   });
   track(tl);
   return tl;

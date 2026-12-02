@@ -21,7 +21,7 @@ export function parseArgs(argv = [], env = process.env) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--port") out.port = Number(next(i++));
+    if (a === "--port") out.reviewPort = Number(next(i++));
     else if (a === "--db") out.reviewDb = next(i++);
     else if (a === "--session-dir") out.sessionDir = next(i++);
     else if (a === "--extra-session-dirs") out.reviewExtraSessionDirs = next(i++).split(":").map((s) => s.trim()).filter(Boolean);
