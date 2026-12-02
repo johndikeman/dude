@@ -18,6 +18,7 @@ import {
   annotateItem,
   saveProgress,
   buildTree,
+  overview,
   stats,
 } from "./store.js";
 import { truncatePreview } from "./parse.js";
@@ -168,6 +169,17 @@ export function createServer({ cfg, db, fsMod = fs }) {
     const p = decodeURIComponent(url.pathname);
     if (!authorized(cfg, req)) return json(res, 401, { error: "unauthorized" });
     try {
+      if (req.method === "GET" && p === "/api/overview") {
+        return json(
+          res,
+          200,
+          overview(db, {
+            query: url.searchParams.get("q") || null,
+            sort: url.searchParams.get("sort") || "newest",
+            needsReview: url.searchParams.get("needsReview") === "1" || url.searchParams.get("stage") === "needs-review",
+          }),
+        );
+      }
       if (req.method === "GET" && p === "/api/sessions") {
         return json(res, 200, {
           sessions: listSessions(db, {

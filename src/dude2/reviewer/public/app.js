@@ -31,8 +31,12 @@ import {
 } from "./juice.js";
 
 const $ = (id) => document.getElementById(id);
+const LIST_BATCH_SIZE = 80;
+const CARD_INITIAL_BATCH = 10;
+const CARD_BATCH_SIZE = 24;
 const state = {
   sessions: [],
+  sessionsById: new Map(),
   tree: [],
   stats: null,
   current: null,
@@ -47,6 +51,9 @@ const state = {
 
 let progressTimer = null;
 let pendingProgress = null;
+let listRenderToken = 0;
+let listRenderTimer = null;
+let cardRenderToken = 0;
 
 function escapeHtml(s) {
   return String(s ?? "")
@@ -125,13 +132,29 @@ function rowFor(session, isChild = false) {
     </div>`;
 }
 
+function sessionOfNode(node) {
+  return node.session ?? state.sessionsById.get(node.id) ?? null;
+}
+
 function treeHtml(nodes, depth = 0) {
   return (nodes ?? [])
     .map((node) => {
+      const session = sessionOfNode(node);
+      if (!session) return "";
       const kids = node.children?.length ? `<div class="children">${treeHtml(node.children, depth + 1)}</div>` : "";
-      return `${rowFor(node.session, depth > 0)}${kids}`;
+      return `${rowFor(session, depth > 0)}${kids}`;
     })
     .join("");
+}
+
+/** flatten the (compact) tree into renderable rows while keeping indent depth. */
+function flattenTree(nodes, depth = 0, out = []) {
+  for (const node of nodes ?? []) {
+    const session = sessionOfNode(node);
+    if (session) out.push({ session, depth });
+    flattenTree(node.children ?? [], depth + 1, out);
+  }
+  return out;
 }
 
 function filteredSessions() {
@@ -161,27 +184,44 @@ function filteredSessions() {
 }
 
 function renderList() {
+  const token = ++listRenderToken;
+  clearTimeout(listRenderTimer);
   const allowed = new Set(filteredSessions().map((s) => s.sessionId));
   const filterNodes = (nodes) =>
     nodes
       .map((n) => {
         const children = filterNodes(n.children ?? []);
-        const keep = allowed.has(n.session.sessionId) || children.length;
+        const session = sessionOfNode(n);
+        const keep = (session && allowed.has(session.sessionId)) || children.length;
         return keep ? { ...n, children } : null;
       })
       .filter(Boolean);
+
+  let rows;
   if (state.sessions.length && state.tree.length) {
-    $("session-list").innerHTML = treeHtml(filterNodes(state.tree));
+    rows = flattenTree(filterNodes(state.tree));
   } else {
-    $("session-list").innerHTML = filteredSessions().map((s) => rowFor(s)).join("");
+    rows = filteredSessions().map((session) => ({ session, depth: 0 }));
   }
+
+  const list = $("session-list");
+  list.innerHTML = "";
   const st = state.stats;
   $("stats-line").textContent = st
     ? `${st.sessions} sessions · ${formatUsd(st.costUsd)} · ${st.needsReview} need review`
     : "";
-  const rows = [...$("session-list").querySelectorAll(".session-row")];
-  onListReveal(rows);
-  for (const row of rows) row.addEventListener("click", () => openSession(row.dataset.id));
+
+  let offset = 0;
+  const appendBatch = () => {
+    if (token !== listRenderToken) return;
+    const batch = rows.slice(offset, offset + LIST_BATCH_SIZE);
+    if (!batch.length) return;
+    list.insertAdjacentHTML("beforeend", batch.map((r) => rowFor(r.session, r.depth > 0)).join(""));
+    onListReveal([...list.querySelectorAll(".session-row")].slice(-batch.length));
+    offset += batch.length;
+    if (offset < rows.length) listRenderTimer = setTimeout(appendBatch, 0);
+  };
+  appendBatch();
 }
 
 function renderVersionOptions() {
@@ -195,14 +235,11 @@ function renderVersionOptions() {
 }
 
 async function loadList() {
-  const [sessions, tree, stats] = await Promise.all([
-    api("/api/sessions"),
-    api("/api/tree"),
-    api("/api/stats"),
-  ]);
-  state.sessions = sessions.sessions;
-  state.tree = tree.tree;
-  state.stats = stats;
+  const data = await api("/api/overview");
+  state.sessions = data.sessions;
+  state.sessionsById = new Map(data.sessions.map((s) => [s.sessionId, s]));
+  state.tree = data.tree;
+  state.stats = data.stats;
   renderVersionOptions();
   renderList();
 }
@@ -243,12 +280,9 @@ function scrollToCard(index) {
   if (card) card.scrollIntoView({ block: "start" });
 }
 
-function renderCards(preservePosition = false) {
-  const track = $("card-track");
-  track.innerHTML = state.items
-    .map((item, i) => {
-      const cost = Number(item.costUsd) || 0;
-      return `
+function cardHtml(item, i) {
+  const cost = Number(item.costUsd) || 0;
+  return `
         <article class="card ${escapeHtml(item.kind)} ${item.isError ? "error" : ""}" data-index="${i}" data-item-id="${escapeHtml(item.id)}">
           <div class="card-kicker">
             <span>${escapeHtml(itemTitle(item))}</span>
@@ -260,16 +294,23 @@ function renderCards(preservePosition = false) {
           ${annotationPill(item)}
           ${itemBody(item)}
         </article>`;
-    })
-    .join("");
-  for (const btn of track.querySelectorAll(".load-full")) {
-    btn.addEventListener("click", () => loadFull(btn.dataset.item, btn));
-  }
-  for (const btn of track.querySelectorAll(".card-annotate")) {
-    btn.addEventListener("click", () => openDrawer(Number(btn.dataset.index)));
-  }
-  $("card-index").textContent = `0 / ${state.items.length}`;
-  // observe cards for active-card juice + cost ticker
+}
+
+/**
+ * Build cards in small idle batches instead of one giant innerHTML write.
+ * The first batch is centred on the resume card so reopening stays instant;
+ * cards before/after it stream in on later frames without blocking input.
+ */
+function renderCards(preservePosition = false) {
+  const track = $("card-track");
+  const token = ++cardRenderToken;
+  const total = state.items.length;
+  const anchor = Math.max(0, Math.min(state.activeIndex, Math.max(0, total - 1)));
+  const initialCount = Math.min(CARD_INITIAL_BATCH, total);
+  const start = Math.max(0, Math.min(anchor - Math.floor(initialCount / 2), total - initialCount));
+  const end = Math.min(total, start + initialCount);
+
+  track.innerHTML = "";
   if (state.observer) state.observer.disconnect();
   state.observer = new IntersectionObserver(
     (entries) => {
@@ -290,13 +331,52 @@ function renderCards(preservePosition = false) {
     },
     { root: track, threshold: 0.6 },
   );
-  for (const card of track.querySelectorAll(".card")) state.observer.observe(card);
-  if (preservePosition) {
-    requestAnimationFrame(() => {
-      scrollToCard(state.activeIndex);
-      $("card-index").textContent = `${state.activeIndex + 1} / ${state.items.length}`;
-    });
-  }
+
+  const observeRange = (from, to) => {
+    for (const card of track.querySelectorAll(".card")) {
+      const idx = Number(card.dataset.index);
+      if (idx >= from && idx < to) state.observer.observe(card);
+    }
+  };
+  const appendRange = (from, to) => {
+    if (to <= from) return;
+    track.insertAdjacentHTML("beforeend", state.items.slice(from, to).map((item, i) => cardHtml(item, from + i)).join(""));
+    observeRange(from, to);
+  };
+  const prependRange = (from, to) => {
+    if (to <= from) return;
+    // preserve what the reader is looking at when older cards land above it
+    const before = track.scrollHeight;
+    track.insertAdjacentHTML("afterbegin", state.items.slice(from, to).map((item, i) => cardHtml(item, from + i)).join(""));
+    track.scrollTop += track.scrollHeight - before;
+    observeRange(from, to);
+  };
+
+  appendRange(start, end);
+  $("card-index").textContent = `${Math.min(anchor + 1, total)} / ${total}`;
+  requestAnimationFrame(() => scrollToCard(anchor));
+
+  // stream the rest in after the first paint; alternate directions so both
+  // "continue reading" and swiping back are usable quickly on huge sessions.
+  let next = end;
+  const later = () => {
+    if (token !== cardRenderToken || next >= total) return;
+    const stop = Math.min(total, next + CARD_BATCH_SIZE);
+    appendRange(next, stop);
+    next = stop;
+    if (next < total) requestAnimationFrame(later);
+  };
+  let prev = start;
+  const earlier = () => {
+    if (token !== cardRenderToken || prev <= 0) return;
+    const from = Math.max(0, prev - CARD_BATCH_SIZE);
+    prependRange(from, prev);
+    prev = from;
+    if (prev > 0) requestAnimationFrame(earlier);
+  };
+  if (end < total) requestAnimationFrame(later);
+  if (start > 0) requestAnimationFrame(earlier);
+  if (preservePosition) requestAnimationFrame(() => scrollToCard(state.activeIndex));
 }
 
 function queueProgress(index) {
@@ -493,6 +573,7 @@ function showScreen(name, direction = "forward") {
 }
 
 async function backToList() {
+  cardRenderToken += 1; // stop streaming cards for the view we are leaving
   closeDrawer(state.drawerDirection, { immediate: true });
   await flushProgress();
   showScreen("list", "back");
@@ -657,6 +738,17 @@ function wireChrome() {
   $("hash-direction").addEventListener("change", renderList);
   $("drawer-cancel").addEventListener("click", closeDrawer);
   $("drawer-save").addEventListener("click", saveDrawer);
+  // delegated so batched rows/cards do not need a listener per element
+  $("session-list").addEventListener("click", (e) => {
+    const row = e.target.closest(".session-row");
+    if (row) openSession(row.dataset.id);
+  });
+  $("card-track").addEventListener("click", (e) => {
+    const full = e.target.closest(".load-full");
+    if (full) return loadFull(full.dataset.item, full);
+    const annotate = e.target.closest(".card-annotate");
+    if (annotate) return openDrawer(Number(annotate.dataset.index));
+  });
 }
 
 initJuice();

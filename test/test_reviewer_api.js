@@ -43,6 +43,18 @@ test("binds 127.0.0.1 only", async (t) => {
   assert.equal(h.addr.address, "127.0.0.1");
 });
 
+test("GET /api/overview: one batched request for list + compact tree + stats", async (t) => {
+  const h = await harness(t);
+  const res = await h.req("/api/overview");
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.sessions.length, 1);
+  assert.equal(data.stats.sessions, 1);
+  assert.equal(data.tree[0].id, "sess-happy");
+  assert.equal(data.tree[0].session, undefined);
+  assert.deepEqual(data.tree[0].children, []);
+});
+
 test("GET /api/sessions: list metadata, search, needs-review", async (t) => {
   const h = await harness(t);
   const res = await h.req("/api/sessions");
@@ -242,6 +254,10 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(appjs, /closeDrawer\("left"\)/);
   assert.match(appjs, /\/progress/);
   assert.match(appjs, /resumeIndex/);
+  assert.match(appjs, /\/api\/overview/);
+  assert.match(appjs, /LIST_BATCH_SIZE/);
+  assert.match(appjs, /CARD_BATCH_SIZE/);
+  assert.match(appjs, /requestAnimationFrame/);
   const gsap = await (await h.req("/vendor/gsap.min.js")).text();
   assert.match(gsap.slice(0, 400), /GSAP 3\.13\.0/);
   assert.match(gsap.slice(0, 400), /license/i);
