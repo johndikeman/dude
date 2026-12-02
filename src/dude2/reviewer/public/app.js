@@ -11,6 +11,9 @@ import {
   swipeDecision,
   progressLabel,
   resumeIndex,
+  shortHash,
+  versionTimeline,
+  filterByHash,
 } from "./shared.js";
 import {
   initJuice,
@@ -85,9 +88,16 @@ function rowFor(session, isChild = false) {
   const rating = session.rating != null ? chip(`${session.rating}/10`, "rating") : "";
   const unreviewed = session.reviewed ? "" : chip("needs review", "unreviewed");
   const v1 = session.source === "v1" ? chip("v1", "v1") : "";
-  const versionExtra = (session.dudeVersions?.length ?? 0) > 1 ? ` +${session.dudeVersions.length - 1}` : "";
+  const versions = session.dudeVersions?.length
+    ? session.dudeVersions
+    : session.dudeVersion
+      ? [session.dudeVersion]
+      : [];
+  const versionExtra = versions.length > 1 ? ` +${versions.length - 1}` : "";
   const version = session.dudeVersion
-    ? chip(`dude ${session.dudeVersion.slice(0, 8)}${versionExtra}`, "version")
+    ? `<span class="chip version" title="dude ${escapeHtml(versions.join(" · "))}">${escapeHtml(
+        shortHash(session.dudeVersion),
+      )}${versionExtra}</span>`
     : "";
   const model = session.models?.[0] ?? "unknown";
   const name = session.runId || session.sessionId;
@@ -124,10 +134,26 @@ function treeHtml(nodes, depth = 0) {
 function filteredSessions() {
   const q = $("session-search").value.trim().toLowerCase();
   const needs = $("needs-review").checked;
-  return state.sessions.filter((s) => {
+  const hash = $("hash-filter").value.trim();
+  const direction = $("hash-direction").value;
+  let list = state.sessions;
+  if (hash) {
+    const versionFilter =
+      direction === "before"
+        ? { before: hash }
+        : direction === "after"
+          ? { after: hash }
+          : direction === "only"
+            ? { only: hash }
+            : { contains: hash };
+    list = filterByHash(list, versionFilter);
+  }
+  return list.filter((s) => {
     if (needs && s.reviewed) return false;
     if (!q) return true;
-    return `${s.sessionId} ${s.runId ?? ""} ${(s.models ?? []).join(" ")}`.toLowerCase().includes(q);
+    return `${s.sessionId} ${s.runId ?? ""} ${(s.models ?? []).join(" ")} ${(s.dudeVersions ?? []).join(" ")}`
+      .toLowerCase()
+      .includes(q);
   });
 }
 
@@ -155,6 +181,16 @@ function renderList() {
   for (const row of rows) row.addEventListener("click", () => openSession(row.dataset.id));
 }
 
+function renderVersionOptions() {
+  const timeline = versionTimeline(state.sessions);
+  $("hash-options").innerHTML = timeline
+    .map(
+      (v) =>
+        `<option value="${escapeHtml(shortHash(v.hash))}">${escapeHtml(v.hash)} · ${v.count} session${v.count === 1 ? "" : "s"}</option>`,
+    )
+    .join("");
+}
+
 async function loadList() {
   const [sessions, tree, stats] = await Promise.all([
     api("/api/sessions"),
@@ -164,6 +200,7 @@ async function loadList() {
   state.sessions = sessions.sessions;
   state.tree = tree.tree;
   state.stats = stats;
+  renderVersionOptions();
   renderList();
 }
 
@@ -421,7 +458,10 @@ async function openSession(sessionId) {
   state.activeIndex = resume;
   state.lastCost = 0;
   $("session-title").textContent = session.runId || session.sessionId;
-  $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${session.dudeVersion ? ` · dude ${session.dudeVersion.slice(0, 8)}` : ""}`;
+  const versionBits = (session.dudeVersions?.length ? session.dudeVersions : session.dudeVersion ? [session.dudeVersion] : [])
+    .map((v) => shortHash(v))
+    .join(" → ");
+  $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${versionBits ? ` · ${versionBits}` : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
   showScreen("review", "forward");
   renderSessionRating();
@@ -524,6 +564,8 @@ function wireChrome() {
   $("back-button").addEventListener("click", backToList);
   $("session-search").addEventListener("input", renderList);
   $("needs-review").addEventListener("change", renderList);
+  $("hash-filter").addEventListener("input", renderList);
+  $("hash-direction").addEventListener("change", renderList);
   $("drawer-cancel").addEventListener("click", closeDrawer);
   $("drawer-save").addEventListener("click", saveDrawer);
 }

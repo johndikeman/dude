@@ -105,6 +105,38 @@ test("sync persists the dude version from header and resume entries", (t) => {
   assert.deepEqual(session.dudeVersions, ["abc123", "def456"]);
 });
 
+test("listSessions filters by revision before/after/only and hash search", (t) => {
+  const { cfg } = fresh(t);
+  const db = openReviewDb(cfg);
+  const put = (runId, sessionId, startedAt, versions) => {
+    const entries = [
+      { type: "session", version: 3, id: sessionId, timestamp: startedAt, cwd: "/tmp", dudeVersion: versions[0] },
+      ...versions.slice(1).map((hash, i) => ({
+        type: "custom",
+        id: `c${i}`,
+        parentId: null,
+        timestamp: startedAt,
+        customType: "dude_version",
+        data: { hash },
+      })),
+    ];
+    putSession(cfg, runId, sessionId, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  };
+  put("run-old", "sess-old", "2026-12-01T09:00:00Z", ["aaa111"]);
+  put("run-spans", "sess-spans", "2026-12-01T10:00:00Z", ["aaa111", "ccc333"]);
+  put("run-new", "sess-new", "2026-12-01T11:00:00Z", ["bbb222"]);
+  syncSessions(cfg, db);
+  const ids = (opts) => listSessions(db, opts).map((s) => s.sessionId);
+
+  assert.deepEqual(ids({ before: "ccc" }), ["sess-spans", "sess-old"]);
+  assert.deepEqual(ids({ after: "ccc" }), ["sess-new"]);
+  assert.deepEqual(ids({ after: "aaa" }), ["sess-new", "sess-spans"]);
+  assert.deepEqual(ids({ only: "ccc333" }), ["sess-spans"]);
+  assert.deepEqual(ids({ hash: "bbb" }), ["sess-new"]);
+  assert.deepEqual(ids({ query: "ccc" }), ["sess-spans"]);
+  assert.deepEqual(ids({ before: "nope" }), []);
+});
+
 test("missing session dir: empty sync, no throw", (t) => {
   const { cfg } = fresh(t);
   fs.rmSync(cfg.sessionDir, { recursive: true, force: true });

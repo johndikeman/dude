@@ -87,6 +87,113 @@ export function resumeIndex(items, progress = {}) {
   return 0;
 }
 
+/** first few chars of a revision hash; the full hash belongs in a title/tooltip. */
+export function shortHash(hash, length = 8) {
+  const s = String(hash ?? "").trim();
+  return s ? s.slice(0, Math.max(1, length)) : "";
+}
+
+/** normalized revision list for a session, deduped and in encounter order. */
+export function sessionVersions(session) {
+  const raw =
+    Array.isArray(session?.dudeVersions) && session.dudeVersions.length
+      ? session.dudeVersions
+      : typeof session?.dudeVersion === "string"
+        ? session.dudeVersion.split(",")
+        : [];
+  const out = [];
+  for (const value of raw) {
+    const hash = String(value ?? "").trim().toLowerCase();
+    if (hash && !out.includes(hash)) out.push(hash);
+  }
+  return out;
+}
+
+/**
+ * Order the unique revisions seen across a session list.
+ *
+ * hashes don't carry commit timestamps, so earliest session start is the best
+ * available clock (ties are broken by hash). that is enough for "before/after
+ * this change" review filters even when the reviewer runs from a nix store
+ * path with no git history. sessions spanning a resume get their later hash
+ * anchored to the session start, which is the only timestamp the session file
+ * exposes.
+ */
+export function versionTimeline(sessions) {
+  const byHash = new Map();
+  const ts = (value) => {
+    const n = Date.parse(value ?? "");
+    return Number.isFinite(n) ? n : Infinity;
+  };
+  const iso = (n) => (Number.isFinite(n) ? new Date(n).toISOString() : null);
+
+  for (const session of Array.isArray(sessions) ? sessions : []) {
+    const at = ts(session?.startedAt ?? session?.cachedAt);
+    for (const hash of sessionVersions(session)) {
+      const cur = byHash.get(hash);
+      if (!cur) {
+        byHash.set(hash, { hash, firstAt: at, lastAt: at, count: 1 });
+      } else {
+        cur.count += 1;
+        if (at < cur.firstAt) cur.firstAt = at;
+        if (at > cur.lastAt) cur.lastAt = at;
+      }
+    }
+  }
+
+  return [...byHash.values()]
+    .sort((a, b) => (a.firstAt === b.firstAt ? a.hash.localeCompare(b.hash) : a.firstAt - b.firstAt))
+    .map((v) => ({ hash: v.hash, firstSeen: iso(v.firstAt), lastSeen: iso(v.lastAt), count: v.count }));
+}
+
+/** exact hash or a unique prefix (so the 8-char display value works as input). */
+export function resolveVersionHash(hash, timeline) {
+  const q = String(hash ?? "").trim().toLowerCase();
+  if (!q) return null;
+  const list = Array.isArray(timeline) ? timeline : [];
+  if (list.some((v) => v.hash === q)) return q;
+  const matches = list.filter((v) => v.hash.startsWith(q));
+  return matches.length === 1 ? matches[0].hash : null;
+}
+
+/**
+ * Filter sessions by where their revision sits in the timeline.
+ *
+ * before = the session *started* on an older revision; after = it *contains*
+ * a newer revision (so resumed sessions that span a change show up on both
+ * sides); only = any segment was produced by that exact revision. `contains`
+ * is a plain prefix search across all of a session's revisions.
+ */
+export function filterByHash(sessions, { before = null, after = null, only = null, contains = null } = {}) {
+  const list = Array.isArray(sessions) ? sessions : [];
+  const search = String(contains ?? "").trim().toLowerCase();
+  const targetValue = before ?? after ?? only;
+  if (!targetValue && !search) return list;
+
+  const timeline = versionTimeline(list);
+  let targetIndex = -1;
+  if (targetValue) {
+    const target = resolveVersionHash(targetValue, timeline);
+    if (!target) return [];
+    targetIndex = timeline.findIndex((v) => v.hash === target);
+  }
+
+  return list.filter((session) => {
+    const hashes = sessionVersions(session);
+    if (!hashes.length) return false;
+    if (search && !hashes.some((h) => h.startsWith(search))) return false;
+    if (!targetValue) return true;
+    const positions = hashes
+      .map((h) => timeline.findIndex((v) => v.hash === h))
+      .filter((i) => i >= 0);
+    if (!positions.length) return false;
+    if (before && !(Math.min(...positions) < targetIndex)) return false;
+    if (after && !(Math.max(...positions) > targetIndex)) return false;
+    if (only && !positions.includes(targetIndex)) return false;
+    return true;
+  });
+}
+
 export function itemTitle(item) {
   if (!item) return "item";
   switch (item.kind) {

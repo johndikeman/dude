@@ -10,7 +10,7 @@ import fs from "fs";
 import path from "path";
 import { DatabaseSync } from "node:sqlite";
 import { parseSession, sessionSummary } from "./parse.js";
-import { progressPercent } from "./shared.js";
+import { progressPercent, filterByHash } from "./shared.js";
 
 // bump when parseSession/cost semantics change so cached rows are re-parsed
 // even when the session file itself is unchanged.
@@ -364,19 +364,28 @@ export function getItem(db, sessionId, itemId) {
   };
 }
 
-export function listSessions(db, { query = null, sort = "newest", needsReview = false } = {}) {
-  const where = [];
-  const params = [];
-  if (query) {
-    where.push("(session_id LIKE ? OR run_id LIKE ? OR models_json LIKE ?)");
-    const q = `%${query}%`;
-    params.push(q, q, q);
-  }
-  if (needsReview) where.push("(rating IS NULL AND reviewed_at IS NULL)");
+export function listSessions(
+  db,
+  { query = null, sort = "newest", needsReview = false, before = null, after = null, only = null, hash = null } = {},
+) {
   const order =
     sort === "cost" ? "cost_usd DESC" : sort === "oldest" ? "started_at ASC" : "COALESCE(started_at, cached_at) DESC";
-  const sql = `SELECT * FROM sessions ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order}`;
-  return db.prepare(sql).all(...params).map(shapeSession);
+  const all = db.prepare(`SELECT * FROM sessions ORDER BY ${order}`).all().map(shapeSession);
+  let sessions = all;
+  if (query) {
+    const q = query.toLowerCase();
+    sessions = sessions.filter((s) =>
+      `${s.sessionId} ${s.runId ?? ""} ${(s.models ?? []).join(" ")} ${(s.dudeVersions ?? []).join(" ")}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }
+  if (needsReview) sessions = sessions.filter((s) => !s.reviewed);
+  if (before || after || only || hash) {
+    const allowed = new Set(filterByHash(all, { before, after, only, contains: hash }).map((s) => s.sessionId));
+    sessions = sessions.filter((s) => allowed.has(s.sessionId));
+  }
+  return sessions;
 }
 
 export function buildTree(db) {

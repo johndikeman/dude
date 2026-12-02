@@ -174,6 +174,10 @@ export function createServer({ cfg, db, fsMod = fs }) {
             query: url.searchParams.get("q") || null,
             sort: url.searchParams.get("sort") || "newest",
             needsReview: url.searchParams.get("needsReview") === "1" || url.searchParams.get("stage") === "needs-review",
+            before: url.searchParams.get("before") || null,
+            after: url.searchParams.get("after") || null,
+            only: url.searchParams.get("only") || null,
+            hash: url.searchParams.get("hash") || null,
           }),
         });
       }

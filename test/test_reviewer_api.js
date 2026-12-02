@@ -66,6 +66,17 @@ test("GET /api/sessions: list metadata, search, needs-review", async (t) => {
   assert.equal((await (await h.req("/api/sessions?needsReview=1")).json()).sessions.length, 1);
 });
 
+test("GET /api/sessions: revision filters", async (t) => {
+  const h = await harness(t);
+  h.db.prepare("UPDATE sessions SET dude_version = ?").run("abc123");
+  const ids = async (qs) => (await (await h.req(`/api/sessions${qs}`)).json()).sessions.map((s) => s.sessionId);
+  assert.deepEqual(await ids("?before=abc"), []);
+  assert.deepEqual(await ids("?after=abc"), []);
+  assert.deepEqual(await ids("?only=abc"), ["sess-happy"]);
+  assert.deepEqual(await ids("?hash=abc"), ["sess-happy"]);
+  assert.deepEqual(await ids("?before=nope"), []);
+});
+
 test("GET detail returns ordered preview items <= 8 KB; lazy full endpoint", async (t) => {
   const h = await harness(t);
   const { session, items } = await (await h.req("/api/sessions/sess-happy")).json();
@@ -201,6 +212,9 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
     "swipe-hint",
     "session-search",
     "needs-review",
+    "hash-filter",
+    "hash-direction",
+    "hash-options",
   ]) {
     assert.match(html, new RegExp(`id="${id}"`), id);
   }
