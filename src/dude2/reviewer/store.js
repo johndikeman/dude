@@ -437,6 +437,29 @@ export function overview(db, opts = {}) {
   };
 }
 
+/**
+ * Flatten the tree into the exact order the reviewer renders it, each row
+ * carrying its indentation depth. Used by the streaming overview so the
+ * browser can paint top-to-bottom before the whole payload has arrived.
+ */
+export function overviewRows(db, opts = {}) {
+  const sessions = listSessions(db, opts);
+  const rows = [];
+  const walk = (nodes, depth = 0) => {
+    for (const node of nodes) {
+      rows.push({ session: node.session, depth });
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(buildTree(db, sessions));
+  return {
+    sessions,
+    rows,
+    tree: buildTreeRefs(db, sessions),
+    stats: stats(db),
+  };
+}
+
 function validateRating(rating) {
   if (rating == null) return null;
   const n = Number(rating);

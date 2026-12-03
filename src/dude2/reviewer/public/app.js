@@ -53,6 +53,8 @@ let progressTimer = null;
 let pendingProgress = null;
 let listRenderToken = 0;
 let listRenderTimer = null;
+let streamToken = 0;
+let streamAbort = null;
 let cardRenderToken = 0;
 
 function escapeHtml(s) {
@@ -183,6 +185,27 @@ function filteredSessions() {
   });
 }
 
+function hasActiveFilters() {
+  return Boolean(
+    $("session-search").value.trim() || $("needs-review").checked || $("hash-filter").value.trim(),
+  );
+}
+
+function updateStatsLine() {
+  const st = state.stats;
+  $("stats-line").textContent = st
+    ? `${st.sessions} sessions · ${formatUsd(st.costUsd)} · ${st.needsReview} need review`
+    : "";
+}
+
+/** append streamed rows directly, so the first batch paints without waiting. */
+function appendStreamRows(rows) {
+  if (!rows.length || hasActiveFilters()) return;
+  const list = $("session-list");
+  list.insertAdjacentHTML("beforeend", rows.map((r) => rowFor(r.session, r.depth > 0)).join(""));
+  onListReveal([...list.querySelectorAll(".session-row")].slice(-rows.length));
+}
+
 function renderList() {
   const token = ++listRenderToken;
   clearTimeout(listRenderTimer);
@@ -206,10 +229,7 @@ function renderList() {
 
   const list = $("session-list");
   list.innerHTML = "";
-  const st = state.stats;
-  $("stats-line").textContent = st
-    ? `${st.sessions} sessions · ${formatUsd(st.costUsd)} · ${st.needsReview} need review`
-    : "";
+  updateStatsLine();
 
   let offset = 0;
   const appendBatch = () => {
@@ -234,14 +254,99 @@ function renderVersionOptions() {
     .join("");
 }
 
-async function loadList() {
-  const data = await api("/api/overview");
+function applyOverview(data) {
   state.sessions = data.sessions;
   state.sessionsById = new Map(data.sessions.map((s) => [s.sessionId, s]));
   state.tree = data.tree;
   state.stats = data.stats;
   renderVersionOptions();
   renderList();
+}
+
+/**
+ * Initial load is an NDJSON stream: stats first, then session rows in tree
+ * order, then the compact tree. The browser appends rows as they arrive
+ * instead of waiting for the whole overview payload.
+ */
+async function loadList() {
+  const token = ++streamToken;
+  streamAbort?.abort();
+  const ac = new AbortController();
+  streamAbort = ac;
+  clearTimeout(listRenderTimer);
+  listRenderToken += 1; // cancel any queued renderList batches
+
+  state.sessions = [];
+  state.sessionsById = new Map();
+  state.tree = [];
+  state.stats = null;
+  const list = $("session-list");
+  list.innerHTML = "";
+  updateStatsLine();
+
+  let res;
+  try {
+    const headers = {};
+    if (state.token) headers.authorization = `Bearer ${state.token}`;
+    res = await fetch("/api/overview/stream", { headers, signal: ac.signal });
+  } catch (e) {
+    if (ac.signal.aborted || token !== streamToken) return;
+    throw e;
+  }
+  // token protection goes through api() so the prompt-and-retry path is shared
+  if (res.status === 401 || !res.ok || !res.body) {
+    if (ac.signal.aborted || token !== streamToken) return;
+    applyOverview(await api("/api/overview"));
+    return;
+  }
+
+  const consume = (event) => {
+    if (event.type === "stats") {
+      state.stats = event.stats;
+      updateStatsLine();
+    } else if (event.type === "sessions") {
+      for (const row of event.rows ?? []) {
+        state.sessions.push(row.session);
+        state.sessionsById.set(row.session.sessionId, row.session);
+      }
+      appendStreamRows(event.rows ?? []);
+    } else if (event.type === "tree") {
+      state.tree = event.tree ?? [];
+    }
+  };
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (token !== streamToken || ac.signal.aborted) {
+        ac.abort();
+        return;
+      }
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let nl;
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) consume(JSON.parse(line));
+      }
+    }
+    if (buffer.trim()) consume(JSON.parse(buffer));
+  } catch (e) {
+    if (token !== streamToken || ac.signal.aborted) return;
+    // partial stream: fall back to the one-shot endpoint so the list is complete
+    applyOverview(await api("/api/overview"));
+    return;
+  }
+
+  streamAbort = null;
+  renderVersionOptions();
+  // if the user typed a filter while the stream was running we skipped appends;
+  // re-render now that every session is in state.
+  if (hasActiveFilters()) renderList();
 }
 
 function itemBody(item) {

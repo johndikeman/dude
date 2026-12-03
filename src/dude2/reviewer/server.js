@@ -9,6 +9,8 @@
 import fs from "fs";
 import http from "http";
 import path from "path";
+import zlib from "zlib";
+import { once } from "events";
 import { fileURLToPath } from "url";
 import {
   listSessions,
@@ -19,6 +21,7 @@ import {
   saveProgress,
   buildTree,
   overview,
+  overviewRows,
   stats,
 } from "./store.js";
 import { truncatePreview } from "./parse.js";
@@ -37,14 +40,93 @@ const MIME = {
   ".svg": "image/svg+xml",
 };
 
+function acceptsGzip(res) {
+  return /\bgzip\b/.test(String(res.req?.headers?.["accept-encoding"] ?? ""));
+}
+
 function json(res, status, body) {
-  const payload = JSON.stringify(body);
-  res.writeHead(status, {
+  let payload = Buffer.from(JSON.stringify(body));
+  const headers = {
     "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(payload),
     "cache-control": "no-store",
-  });
+  };
+  // the overview/session payloads are a few hundred KB of highly repetitive
+  // json; gzip takes them down by ~90% for phones on tailscale.
+  if (payload.length > 1024 && acceptsGzip(res)) {
+    payload = zlib.gzipSync(payload);
+    headers["content-encoding"] = "gzip";
+    headers.vary = "accept-encoding";
+  }
+  headers["content-length"] = payload.length;
+  res.writeHead(status, headers);
   res.end(payload);
+}
+
+const STREAM_FIRST_BATCH = 40;
+const STREAM_BATCH = 80;
+
+/**
+ * NDJSON overview stream: stats, then tree-ordered session rows in small
+ * batches, then the compact tree. the first batch leaves the server almost
+ * immediately so the reviewer paints before the full payload is transferred.
+ */
+async function streamOverview(req, res, db, opts) {
+  const { rows, tree, stats: totals } = overviewRows(db, opts);
+  const gzip = acceptsGzip(res);
+  const headers = {
+    "content-type": "application/x-ndjson; charset=utf-8",
+    "cache-control": "no-store",
+  };
+  if (gzip) {
+    headers["content-encoding"] = "gzip";
+    headers.vary = "accept-encoding";
+  }
+  res.writeHead(200, headers);
+
+  let sink = res;
+  let gz = null;
+  if (gzip) {
+    gz = zlib.createGzip({ level: 6 });
+    gz.on("error", () => res.destroy());
+    gz.pipe(res);
+    sink = gz;
+  }
+  let closed = false;
+  const onClose = () => {
+    closed = true;
+    gz?.destroy();
+  };
+  res.on("close", onClose);
+
+  const flush = () =>
+    new Promise((resolve) => {
+      if (!gz) return resolve();
+      gz.flush(zlib.constants.Z_SYNC_FLUSH, () => resolve());
+    });
+  const write = async (obj) => {
+    if (closed) return false;
+    if (!sink.write(`${JSON.stringify(obj)}\n`)) {
+      await Promise.race([once(sink, "drain"), once(res, "close")]);
+    }
+    return !closed;
+  };
+
+  if (!(await write({ type: "stats", stats: totals }))) return;
+  let offset = 0;
+  const first = rows.slice(0, STREAM_FIRST_BATCH);
+  offset = first.length;
+  if (first.length && !(await write({ type: "sessions", rows: first }))) return;
+  await flush();
+
+  while (offset < rows.length) {
+    const batch = rows.slice(offset, offset + STREAM_BATCH);
+    offset += batch.length;
+    if (!(await write({ type: "sessions", rows: batch }))) return;
+  }
+  await write({ type: "tree", tree });
+  res.off("close", onClose);
+  if (gz) gz.end();
+  else res.end();
 }
 
 function cookieValue(header, name) {
@@ -169,6 +251,13 @@ export function createServer({ cfg, db, fsMod = fs }) {
     const p = decodeURIComponent(url.pathname);
     if (!authorized(cfg, req)) return json(res, 401, { error: "unauthorized" });
     try {
+      if (req.method === "GET" && p === "/api/overview/stream") {
+        return streamOverview(req, res, db, {
+          query: url.searchParams.get("q") || null,
+          sort: url.searchParams.get("sort") || "newest",
+          needsReview: url.searchParams.get("needsReview") === "1" || url.searchParams.get("stage") === "needs-review",
+        });
+      }
       if (req.method === "GET" && p === "/api/overview") {
         return json(
           res,
