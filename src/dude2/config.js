@@ -74,6 +74,9 @@ export function loadConfig(env = process.env) {
     // it obeys the nix rule like everything else.
     reviewDb: env.DUDE2_REVIEW_DB || under("review", "review.db"),
     reviewPort: nonNegativeInt(env.DUDE2_REVIEW_PORT, 4723),
+    // rescan the session files this often while the reviewer runs (a finished
+    // session used to stay invisible until a service restart).
+    reviewSyncMs: positiveInt(env.DUDE2_REVIEW_SYNC_MS, 30_000),
     reviewToken: env.DUDE2_REVIEW_TOKEN || null,
     // v1 import is ON by default (john 2026-11-30: "on by default but clearly
     // labeled as v1"), read-only. set DUDE2_REVIEW_EXTRA_SESSION_DIRS to a

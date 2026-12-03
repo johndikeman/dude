@@ -245,11 +245,20 @@ function serveStatic(req, res, urlPath, fsMod) {
 }
 
 /** create the server. port 0 is allowed for ephemeral tests. */
-export function createServer({ cfg, db, fsMod = fs }) {
+export function createServer({ cfg, db, fsMod = fs, sync = null }) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const p = decodeURIComponent(url.pathname);
     if (!authorized(cfg, req)) return json(res, 401, { error: "unauthorized" });
+    // a GET might be the first thing to notice a just-finished session. the
+    // scheduler throttles internally, so this is cheap on hot paths.
+    if (req.method === "GET" && sync) {
+      try {
+        sync();
+      } catch {
+        /* scheduler logs its own errors; never fail the request over it */
+      }
+    }
     try {
       if (req.method === "GET" && p === "/api/overview/stream") {
         return streamOverview(req, res, db, {

@@ -8,7 +8,7 @@
 
 import path from "path";
 import { loadConfig } from "../config.js";
-import { openReviewDb, syncSessions } from "./store.js";
+import { openReviewDb, syncSessions, startSessionSync } from "./store.js";
 import { createServer } from "./server.js";
 
 /** pure arg/env parse (exported separately from main for tests). */
@@ -52,10 +52,24 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   console.log(
     `dude2-reviewer: ${summary.total} session file(s), parsed ${summary.parsed}, skipped ${summary.skipped}, pruned ${summary.pruned}`,
   );
-  const app = createServer({ cfg, db });
+  // cli.js owns the boot sync; the scheduler keeps the db current afterwards
+  // (periodic rescan + throttled rescan on GET so new sessions show up live).
+  const sessionSync = startSessionSync(cfg, db, { intervalMs: cfg.reviewSyncMs });
+  const app = createServer({ cfg, db, sync: () => sessionSync.maybeSync() });
   const addr = await app.listen(cfg.reviewPort ?? 4723, "127.0.0.1");
   console.log(`dude2-reviewer listening on http://127.0.0.1:${addr.port} (db=${path.resolve(cfg.reviewDb)})`);
-  return { cfg, db, ...app, address: addr };
+  const close = app.close;
+  const wrapped = {
+    ...app,
+    close: () => {
+      sessionSync.stop();
+      return close();
+    },
+  };
+  // keep shutdown tidy on systemd stop; unref'd timer won't hold us open
+  process.once("SIGTERM", () => sessionSync.stop());
+  process.once("SIGINT", () => sessionSync.stop());
+  return { cfg, db, ...wrapped, sessionSync, address: addr };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]).endsWith("cli.js");

@@ -106,6 +106,7 @@ test("reviewer: reviewDb default + env override, port/token/dirs", () => {
   const cfg = loadConfig(CLEAN_ENV);
   assert.equal(cfg.reviewDb, "/home/tester/.config/dude2/review/review.db");
   assert.equal(cfg.reviewPort, 4723);
+  assert.equal(cfg.reviewSyncMs, 30_000);
   assert.equal(cfg.reviewToken, null);
   // amendment (john 2026-11-30): v1 import ON by default, clearly labelable
   assert.deepEqual(cfg.reviewExtraSessionDirs, ["/home/tester/.config/dude/sessions"]);
@@ -114,11 +115,13 @@ test("reviewer: reviewDb default + env override, port/token/dirs", () => {
     ...CLEAN_ENV,
     DUDE2_REVIEW_DB: "/x/review.db",
     DUDE2_REVIEW_PORT: "5123",
+    DUDE2_REVIEW_SYNC_MS: "5000",
     DUDE2_REVIEW_TOKEN: "tok",
     DUDE2_REVIEW_EXTRA_SESSION_DIRS: " /a/sessions : /b/sessions ",
   });
   assert.equal(over.reviewDb, "/x/review.db");
   assert.equal(over.reviewPort, 5123);
+  assert.equal(over.reviewSyncMs, 5000);
   assert.equal(over.reviewToken, "tok");
   assert.deepEqual(over.reviewExtraSessionDirs, ["/a/sessions", "/b/sessions"]);
 
@@ -126,6 +129,8 @@ test("reviewer: reviewDb default + env override, port/token/dirs", () => {
   assert.deepEqual(loadConfig({ ...CLEAN_ENV, DUDE2_REVIEW_EXTRA_SESSION_DIRS: "" }).reviewExtraSessionDirs, []);
   // garbage port falls back to the default
   assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_REVIEW_PORT: "banana" }).reviewPort, 4723);
+  // garbage/zero sync interval falls back too (0 would spin the timer)
+  assert.equal(loadConfig({ ...CLEAN_ENV, DUDE2_REVIEW_SYNC_MS: "0" }).reviewSyncMs, 30_000);
 });
 
 test("reviewer: PATH_SPECS.reviewDb exists and isolation still passes", () => {

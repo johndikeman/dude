@@ -275,6 +275,75 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
   return { parsed, skipped, pruned, total: files.length };
 }
 
+/**
+ * keep the reviewer db in step with the session files while the server runs.
+ *
+ * sessions finish all the time; without this the only way to see a new one is
+ * to restart dude2-reviewer, because cli.js syncs once at boot. the loop
+ * rescans every `intervalMs` and read endpoints can call `maybeSync()` to pick
+ * up a just-finished session without waiting for the next tick.
+ *
+ * syncSessions is synchronous, so an interval tick and a request-triggered
+ * sync can never interleave in node's event loop. a throwing scan is logged
+ * and swallowed: a broken file must not take the server (or the timer) down.
+ */
+export function startSessionSync(
+  cfg,
+  db,
+  {
+    fsMod = fs,
+    parse = parseSession,
+    openDb = (f) => new DatabaseSync(f),
+    intervalMs = 30_000,
+    minGapMs = 10_000,
+    now = () => Date.now(),
+    setIntervalFn = setInterval,
+    clearIntervalFn = clearInterval,
+    onError = (e) => console.error(`dude2-reviewer: session sync failed: ${e?.message || e}`),
+  } = {},
+) {
+  let lastSyncAt = now();
+  let lastResult = null;
+
+  const run = () => {
+    lastSyncAt = now();
+    lastResult = syncSessions(cfg, db, { fsMod, parse, openDb });
+    return lastResult;
+  };
+
+  const maybeSync = (minGap = minGapMs) => {
+    if (now() - lastSyncAt < minGap) return null;
+    try {
+      return run();
+    } catch (e) {
+      onError(e);
+      return null;
+    }
+  };
+
+  const timer = setIntervalFn(() => {
+    try {
+      const summary = run();
+      if (summary.parsed || summary.pruned) {
+        console.log(
+          `dude2-reviewer: resynced ${summary.parsed} new/changed, ${summary.pruned} pruned`,
+        );
+      }
+    } catch (e) {
+      onError(e);
+    }
+  }, intervalMs);
+  // don't hold the process open if the http server ever closes first
+  timer?.unref?.();
+
+  return {
+    sync: run,
+    maybeSync,
+    lastResult: () => lastResult,
+    stop: () => clearIntervalFn(timer),
+  };
+}
+
 export function progressOf(row, total = row?.item_count ?? 0) {
   const count = Math.max(0, Number(total) || 0);
   const rawIndex = Number.isInteger(row?.progress_index) ? row.progress_index : null;
