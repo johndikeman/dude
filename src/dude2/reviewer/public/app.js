@@ -35,6 +35,7 @@ const $ = (id) => document.getElementById(id);
 const LIST_BATCH_SIZE = 80;
 const CARD_INITIAL_BATCH = 10;
 const CARD_BATCH_SIZE = 24;
+const CARD_PREFETCH_PX = 480;
 const state = {
   sessions: [],
   sessionsById: new Map(),
@@ -57,6 +58,8 @@ let listRenderTimer = null;
 let streamToken = 0;
 let streamAbort = null;
 let cardRenderToken = 0;
+let resumeGliding = false;
+let resumeGlideTimer = null;
 
 function escapeHtml(s) {
   return String(s ?? "")
@@ -382,9 +385,13 @@ function annotationPill(item) {
   return `<span class="annotation-pill">✓ ${escapeHtml(bits.join(" · "))}</span>`;
 }
 
-function scrollToCard(index) {
-  const card = $("card-track").querySelector(`[data-index="${index}"]`);
-  if (card) card.scrollIntoView({ block: "start" });
+function scrollToCard(index, { behavior = "auto" } = {}) {
+  const track = $("card-track");
+  const card = track.querySelector(`[data-index="${index}"]`);
+  if (!card) return;
+  const top = card.getBoundingClientRect().top - track.getBoundingClientRect().top + track.scrollTop;
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
+  track.scrollTo({ top, behavior: reduceMotion ? "auto" : behavior });
 }
 
 function cardHtml(item, i) {
@@ -408,7 +415,7 @@ function cardHtml(item, i) {
  * The first batch is centred on the resume card so reopening stays instant;
  * cards before/after it stream in on later frames without blocking input.
  */
-function renderCards(preservePosition = false) {
+function renderCards({ preservePosition = false, scroll = true } = {}) {
   const track = $("card-track");
   const token = ++cardRenderToken;
   const total = state.items.length;
@@ -450,40 +457,44 @@ function renderCards(preservePosition = false) {
     track.insertAdjacentHTML("beforeend", state.items.slice(from, to).map((item, i) => cardHtml(item, from + i)).join(""));
     observeRange(from, to);
   };
-  const prependRange = (from, to) => {
-    if (to <= from) return;
-    // preserve what the reader is looking at when older cards land above it
-    const before = track.scrollHeight;
-    track.insertAdjacentHTML("afterbegin", state.items.slice(from, to).map((item, i) => cardHtml(item, from + i)).join(""));
-    track.scrollTop += track.scrollHeight - before;
-    observeRange(from, to);
-  };
+  state.cardWindow = { start, end };
+  state.observeRange = observeRange;
 
   appendRange(start, end);
   $("card-index").textContent = `${Math.min(anchor + 1, total)} / ${total}`;
-  requestAnimationFrame(() => scrollToCard(anchor));
+  if (scroll) requestAnimationFrame(() => scrollToCard(anchor));
 
-  // stream the rest in after the first paint; alternate directions so both
-  // "continue reading" and swiping back are usable quickly on huge sessions.
+  // stream cards below the resume point first. cards above it load on demand
+  // when the reader scrolls back toward the top, so opening a long session
+  // never has to prepend thousands of cards just to reach the saved turn.
   let next = end;
   const later = () => {
     if (token !== cardRenderToken || next >= total) return;
     const stop = Math.min(total, next + CARD_BATCH_SIZE);
     appendRange(next, stop);
+    state.cardWindow.end = stop;
     next = stop;
     if (next < total) requestAnimationFrame(later);
   };
-  let prev = start;
-  const earlier = () => {
-    if (token !== cardRenderToken || prev <= 0) return;
-    const from = Math.max(0, prev - CARD_BATCH_SIZE);
-    prependRange(from, prev);
-    prev = from;
-    if (prev > 0) requestAnimationFrame(earlier);
-  };
   if (end < total) requestAnimationFrame(later);
-  if (start > 0) requestAnimationFrame(earlier);
   if (preservePosition) requestAnimationFrame(() => scrollToCard(state.activeIndex));
+}
+
+/**
+ * Load the next batch of older cards above the current window. Called lazily
+ * when the reader nears the top; preserves the visible card across the insert.
+ */
+function loadEarlierCards() {
+  const track = $("card-track");
+  const win = state.cardWindow;
+  if (!state.current || !win || win.start <= 0) return;
+  const from = Math.max(0, win.start - CARD_BATCH_SIZE);
+  const to = win.start;
+  const before = track.scrollHeight;
+  track.insertAdjacentHTML("afterbegin", state.items.slice(from, to).map((item, i) => cardHtml(item, from + i)).join(""));
+  win.start = from;
+  state.observeRange?.(from, to);
+  track.scrollTop += track.scrollHeight - before;
 }
 
 function queueProgress(index) {
@@ -524,7 +535,7 @@ async function loadFull(itemId, btn) {
     const idx = state.items.findIndex((i) => i.id === itemId);
     if (idx >= 0) {
       state.items[idx] = { ...state.items[idx], ...item };
-      renderCards(true);
+      renderCards({ preservePosition: true });
     }
   } catch (e) {
     btn.textContent = "failed to load";
@@ -634,7 +645,7 @@ async function saveDrawer() {
     const idx = state.items.findIndex((i) => i.id === item.id);
     if (idx >= 0) state.items[idx] = { ...state.items[idx], annotation: updated.annotation };
     closeDrawer();
-    renderCards(true);
+    renderCards({ preservePosition: true });
     toast("annotation saved");
   } catch (e) {
     toast("save failed");
@@ -655,28 +666,58 @@ async function openSession(sessionId) {
   const when = formatCentralDateTime(session.startedAt);
   $("session-sub").textContent = `${when ? `${when} · ` : ""}${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${versionBits ? ` · ${versionBits}` : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
-  showScreen("review", "forward");
   renderSessionRating();
-  renderCards();
+  renderCards({ scroll: false });
   if (items.length) $("card-index").textContent = `${resume + 1} / ${items.length}`;
-  // wait a frame so the cards are laid out before jumping to the saved turn
-  requestAnimationFrame(() => {
-    scrollToCard(resume);
-    $("card-track").focus({ preventScroll: true });
+  // the screen transition clears its transform at the end, which can reset the
+  // card track's scroll position — so wait for it, then glide to the saved turn.
+  showScreen("review", "forward", {
+    onComplete: () => requestAnimationFrame(() => {
+      beginResumeGlide();
+      scrollToCard(resume, { behavior: "smooth" });
+      $("card-track").focus({ preventScroll: true });
+    }),
   });
 }
 
-function showScreen(name, direction = "forward") {
+/**
+ * Suppress lazy "load older cards" while the resume glide is still travelling
+ * down from the top; otherwise it would prepend cards mid-animation. Ends on
+ * scrollend (or a 2s fallback) and then checks whether we are actually at the top.
+ */
+function beginResumeGlide() {
+  const track = $("card-track");
+  resumeGliding = true;
+  clearTimeout(resumeGlideTimer);
+  track.removeEventListener("scrollend", finishResumeGlide);
+  track.addEventListener("scrollend", finishResumeGlide);
+  resumeGlideTimer = setTimeout(finishResumeGlide, 2000);
+}
+
+function finishResumeGlide() {
+  const track = $("card-track");
+  resumeGliding = false;
+  clearTimeout(resumeGlideTimer);
+  resumeGlideTimer = null;
+  track.removeEventListener("scrollend", finishResumeGlide);
+  if (track.scrollTop < CARD_PREFETCH_PX) loadEarlierCards();
+}
+
+function showScreen(name, direction = "forward", { onComplete } = {}) {
   const list = $("list-view");
   const review = $("review-view");
   const toReview = name === "review";
   const from = toReview ? list : review;
   const to = toReview ? review : list;
-  if (from.classList.contains("hidden") && !to.classList.contains("hidden")) return;
-  const anim = onScreenTransition(from, to, { direction });
+  if (from.classList.contains("hidden") && !to.classList.contains("hidden")) {
+    onComplete?.();
+    return;
+  }
+  const anim = onScreenTransition(from, to, { direction, onComplete });
   if (!anim) {
     from.classList.add("hidden");
     to.classList.remove("hidden");
+    onComplete?.();
   }
 }
 
@@ -845,6 +886,11 @@ function wireChrome() {
   $("hash-filter").addEventListener("input", renderList);
   $("hash-direction").addEventListener("change", renderList);
   $("drawer-cancel").addEventListener("click", closeDrawer);
+  // card-track is virtualised in both directions; pull in older cards lazily
+  $("card-track").addEventListener("scroll", () => {
+    if (resumeGliding) return;
+    if ($("card-track").scrollTop < CARD_PREFETCH_PX) loadEarlierCards();
+  }, { passive: true });
   $("drawer-save").addEventListener("click", saveDrawer);
   // delegated so batched rows/cards do not need a listener per element
   $("session-list").addEventListener("click", (e) => {
