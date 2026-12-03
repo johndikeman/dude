@@ -3,7 +3,7 @@
  * every effect is guarded by juiceEnabled, fire-and-forget, cancellable, and
  * never blocks a rating POST. reduced-motion or ?juice=off disables it.
  */
-import { juiceEnabled } from "./shared.js";
+import { juiceEnabled, annotationSheetOffset } from "./shared.js";
 
 const params = new URLSearchParams(location.search);
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
@@ -40,42 +40,55 @@ export function onCardActive(el) {
   track(gsap.fromTo(bits, { y: 10, opacity: 0.25 }, { y: 0, opacity: 1, duration: 0.32, stagger: 0.04, ease: "power2.out", overwrite: true }));
 }
 
+// the sheet is pinned to the right edge, so hiding it off the left means
+// moving it by the whole viewport, not just its own width (matters on wide
+// screens where the sheet is only 480px wide).
+const edgeX = (el) => window.innerWidth || el?.offsetWidth || 320;
+
 /**
- * swing the annotation sheet out of the edge the card was swiped toward.
- * right swipe -> enters from the right; left (keyboard/future) -> from the
- * left. the small rotation is what makes it read as a swing, not a slide.
+ * swing the annotation sheet in from the edge opposite the swipe. `direction`
+ * names the gesture, not the edge: a right swipe pulls the sheet in from the
+ * left so it travels right with the finger; left (keyboard/future) mirrors it.
+ * the small rotation is what makes it read as a swing, not a slide.
  */
 export function onAnnotationOpen(el, { direction = "right", strength = 1 } = {}) {
   if (!enabled || !gsap || !el) return null;
-  const dir = direction === "left" ? -1 : 1;
+  const viewport = edgeX(el);
+  const fromRight = direction === "left";
+  const startX = annotationSheetOffset(0, { direction, viewport });
   const bits = el.querySelectorAll("h2, .rating-row, .tag-row, textarea, .drawer-actions");
   gsap.killTweensOf([el, ...bits]);
-  gsap.set(el, { transformOrigin: dir > 0 ? "right center" : "left center" });
+  gsap.set(el, { transformOrigin: fromRight ? "right center" : "left center" });
   const tl = gsap.timeline();
   tl.fromTo(
     el,
-    { xPercent: dir * 100, rotation: dir * 3 * strength, opacity: 0.55 },
-    { xPercent: 0, rotation: 0, opacity: 1, duration: 0.42, ease: "back.out(1.55)", overwrite: true },
+    { x: startX, rotation: (fromRight ? 1 : -1) * 3 * strength, opacity: 0.55 },
+    { x: 0, rotation: 0, opacity: 1, duration: 0.42, ease: "back.out(1.55)", overwrite: true },
   );
   if (bits.length) {
-    tl.fromTo(bits, { x: dir * 18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.3, stagger: 0.025, ease: "power2.out" }, 0.06);
+    tl.fromTo(bits, { x: (fromRight ? 1 : -1) * 18, opacity: 0 }, { x: 0, opacity: 1, duration: 0.3, stagger: 0.025, ease: "power2.out" }, 0.06);
   }
   track(tl);
   return tl;
 }
 
-/** slide the sheet back toward the edge it came from, then hide it. */
+/**
+ * slide the sheet back out, then hide it. `direction` names the edge it exits
+ * toward: "left" retraces the right-swipe entry, "right" dismisses forward.
+ */
 export function onAnnotationClose(el, { direction = "right", onComplete } = {}) {
   if (!enabled || !gsap || !el) {
     onComplete?.();
     return null;
   }
-  const dir = direction === "left" ? -1 : 1;
+  const viewport = edgeX(el);
+  const exitRight = direction !== "left";
+  const exitX = annotationSheetOffset(0, { direction: exitRight ? "left" : "right", viewport });
   gsap.killTweensOf(el);
-  gsap.set(el, { transformOrigin: dir > 0 ? "right center" : "left center" });
+  gsap.set(el, { transformOrigin: exitRight ? "right center" : "left center" });
   const tl = gsap.to(el, {
-    xPercent: dir * 100,
-    rotation: dir * 2,
+    x: exitX,
+    rotation: exitRight ? 2 : -2,
     opacity: 0,
     duration: 0.22,
     ease: "power2.in",
@@ -89,7 +102,7 @@ const clamp01 = (n) => Math.min(1, Math.max(0, Number(n) || 0));
 
 /**
  * live-follow while the card track is dragged right. `progress` 0 = fully
- * hidden off the right edge, 1 = fully open. Called on every pointermove so
+ * hidden off the left edge, 1 = fully open. Called on every pointermove so
  * the sheet tracks the finger instead of jumping in after the gesture ends.
  */
 export function onAnnotationTrackOpen(el, progress = 0) {
@@ -97,9 +110,9 @@ export function onAnnotationTrackOpen(el, progress = 0) {
   const t = clamp01(progress);
   gsap.killTweensOf(el);
   gsap.set(el, {
-    transformOrigin: "right center",
-    xPercent: (1 - t) * 100,
-    rotation: (1 - t) * 3,
+    transformOrigin: "left center",
+    x: annotationSheetOffset(t, { direction: "right", viewport: edgeX(el) }),
+    rotation: -(1 - t) * 3,
     opacity: 0.35 + 0.65 * t,
   });
 }
@@ -114,7 +127,7 @@ export function onAnnotationTrackClose(el, progress = 0) {
   gsap.killTweensOf(el);
   gsap.set(el, {
     transformOrigin: "left center",
-    xPercent: -t * 100,
+    x: annotationSheetOffset(1 - t, { direction: "right", viewport: edgeX(el) }),
     rotation: -t * 2,
     opacity: 1 - 0.65 * t,
   });
@@ -122,8 +135,8 @@ export function onAnnotationTrackClose(el, progress = 0) {
 
 /**
  * settle a partially dragged sheet. `open` snaps it back to rest; otherwise
- * it continues off the right edge and calls onComplete. Direction is always
- * right here because opening starts from the right edge.
+ * it continues off the left edge (the edge it was pulled in from) and calls
+ * onComplete.
  */
 export function onAnnotationSnap(el, { open = true, onComplete } = {}) {
   if (!enabled || !gsap || !el) {
@@ -131,10 +144,10 @@ export function onAnnotationSnap(el, { open = true, onComplete } = {}) {
     return null;
   }
   gsap.killTweensOf(el);
-  gsap.set(el, { transformOrigin: "right center" });
+  gsap.set(el, { transformOrigin: "left center" });
   const tl = gsap.to(el, {
-    xPercent: open ? 0 : 100,
-    rotation: open ? 0 : 3,
+    x: open ? 0 : annotationSheetOffset(0, { direction: "right", viewport: edgeX(el) }),
+    rotation: open ? 0 : -3,
     opacity: open ? 1 : 0,
     duration: open ? 0.24 : 0.2,
     ease: open ? "power2.out" : "power2.in",

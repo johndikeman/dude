@@ -44,7 +44,7 @@ const state = {
   items: [],
   activeIndex: 0,
   drawerItem: null,
-  drawerDirection: "right",
+  drawerDirection: "left",
   drawerRating: null,
   drawerTags: new Set(),
   token: localStorage.getItem("review_token") ?? null,
@@ -570,7 +570,10 @@ function openDrawer(index, { direction = "right", dragProgress = null } = {}) {
   const item = state.items[index];
   if (!item) return;
   state.drawerItem = item;
-  state.drawerDirection = direction === "left" ? "left" : "right";
+  // `direction` is the gesture: a right swipe pulls the sheet in from the
+  // left edge, so that is also the edge dismissals retrace (left = back).
+  const gesture = direction === "left" ? "left" : "right";
+  state.drawerDirection = gesture === "right" ? "left" : "right";
   const a = item.annotation ?? {};
   state.drawerRating = a.rating ?? null;
   state.drawerTags = new Set(a.tags ?? []);
@@ -602,7 +605,7 @@ function openDrawer(index, { direction = "right", dragProgress = null } = {}) {
   drawer.classList.remove("hidden");
   drawer.setAttribute("aria-hidden", "false");
   if (dragProgress != null) onAnnotationTrackOpen(drawer, dragProgress);
-  else onAnnotationOpen(drawer, { direction: state.drawerDirection });
+  else onAnnotationOpen(drawer, { direction: gesture });
 }
 
 function closeDrawer(direction = state.drawerDirection, { immediate = false } = {}) {
