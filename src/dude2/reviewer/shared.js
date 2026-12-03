@@ -286,6 +286,21 @@ export function groupByParent(sessions) {
 }
 
 /**
+ * horizontal offset (px) for the annotation sheet at a given drag/open
+ * progress. the sheet rests at x=0 pinned to the right edge. `direction` names
+ * the swipe: a right swipe pulls the sheet in from the left edge so it travels
+ * right with the finger, a left swipe mirrors it. progress 0 = fully hidden
+ * off that edge, 1 = at rest. pure so the gesture math is unit-testable.
+ */
+export function annotationSheetOffset(progress, { direction = "right", viewport = 0 } = {}) {
+  const t = Math.min(1, Math.max(0, Number(progress) || 0));
+  const width = Math.abs(Number(viewport) || 0);
+  const fromRight = direction === "left";
+  const offset = (fromRight ? 1 : -1) * width * (1 - t);
+  return offset || 0; // normalize -0
+}
+
+/**
  * progressive motion opt-out: reduced-motion wins, then the explicit
  * `?juice=off` escape hatch. default is on (john's juice pass).
  */

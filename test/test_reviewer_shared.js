@@ -12,6 +12,7 @@ import {
   itemTitle,
   truncatePreview,
   swipeDecision,
+  annotationSheetOffset,
   groupByParent,
   juiceEnabled,
   progressPercent,
@@ -71,6 +72,21 @@ test("swipeDecision: right annotate, left back, vertical scroll, below none", ()
   assert.equal(swipeDecision({ dx: 5, dy: 80 }), "scroll");
   assert.equal(swipeDecision({ dx: 30, dy: 2 }), "none");
   assert.equal(swipeDecision({ dx: 80, dy: 80 }), "scroll");
+});
+
+test("annotationSheetOffset: right swipe pulls the sheet in from the left edge", () => {
+  const viewport = 430;
+  // right swipe: hidden a full viewport to the left, tracks right, rests at 0
+  assert.equal(annotationSheetOffset(0, { direction: "right", viewport }), -430);
+  assert.equal(annotationSheetOffset(0.5, { direction: "right", viewport }), -215);
+  assert.equal(annotationSheetOffset(1, { direction: "right", viewport }), 0);
+  // left swipe mirrors it from the right edge
+  assert.equal(annotationSheetOffset(0, { direction: "left", viewport }), 430);
+  assert.equal(annotationSheetOffset(1, { direction: "left", viewport }), 0);
+  // clamped progress + missing viewport
+  assert.equal(annotationSheetOffset(2, { direction: "right", viewport }), 0);
+  assert.equal(annotationSheetOffset(-2, { direction: "right", viewport }), -430);
+  assert.equal(annotationSheetOffset(0.5), 0);
 });
 
 test("groupByParent nests stable children and keeps orphans as roots", () => {
