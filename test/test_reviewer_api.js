@@ -265,6 +265,10 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(juice, /onAnnotationTrackOpen/);
   assert.match(juice, /onAnnotationTrackClose/);
   assert.match(juice, /onAnnotationSnap/);
+  // a right swipe must pull the sheet in from the left, not the right edge
+  assert.match(juice, /annotationSheetOffset/);
+  const sharedjs = await (await h.req("/shared.js")).text();
+  assert.match(sharedjs, /annotationSheetOffset/);
   const css = await (await h.req("/style.css")).text();
   // horizontal swipes must stay ours; without this mobile browsers eat them
   assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);
