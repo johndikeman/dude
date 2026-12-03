@@ -55,6 +55,29 @@ test("GET /api/overview: one batched request for list + compact tree + stats", a
   assert.deepEqual(data.tree[0].children, []);
 });
 
+test("GET /api/overview/stream: stats first, rows top-to-bottom, tree last", async (t) => {
+  const h = await harness(t);
+  const res = await h.req("/api/overview/stream", { headers: { "accept-encoding": "identity" } });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("content-type"), /application\/x-ndjson/);
+  const events = (await res.text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(events[0].type, "stats");
+  assert.equal(events[0].stats.sessions, 1);
+  assert.equal(events[1].type, "sessions");
+  assert.equal(events[1].rows[0].session.sessionId, "sess-happy");
+  assert.equal(events[1].rows[0].depth, 0);
+  assert.equal(events.at(-1).type, "tree");
+  assert.equal(events.at(-1).tree[0].id, "sess-happy");
+
+  // phones get the same stream gzipped
+  const gz = await h.req("/api/overview/stream", { headers: { "accept-encoding": "gzip" } });
+  assert.equal(gz.headers.get("content-encoding"), "gzip");
+  assert.equal((await gz.text()).trim().split("\n").length, events.length);
+});
+
 test("GET /api/sessions: list metadata, search, needs-review", async (t) => {
   const h = await harness(t);
   const res = await h.req("/api/sessions");
@@ -255,6 +278,9 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(appjs, /\/progress/);
   assert.match(appjs, /resumeIndex/);
   assert.match(appjs, /\/api\/overview/);
+  assert.match(appjs, /\/api\/overview\/stream/);
+  assert.match(appjs, /getReader\(\)/);
+  assert.match(appjs, /TextDecoder/);
   assert.match(appjs, /LIST_BATCH_SIZE/);
   assert.match(appjs, /CARD_BATCH_SIZE/);
   assert.match(appjs, /requestAnimationFrame/);

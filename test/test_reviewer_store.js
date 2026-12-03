@@ -20,6 +20,7 @@ import {
   buildTree,
   buildTreeRefs,
   overview,
+  overviewRows,
   stats,
   mirrorToRunLogs,
 } from "../src/dude2/reviewer/store.js";
@@ -250,6 +251,19 @@ test("overview returns one list + compact tree + stats payload", (t) => {
     assert.equal(typeof session.sessionId, "string");
     assert.ok(Array.isArray(session.dudeVersions));
   }
+
+  // streaming rows use the same tree order + depths the browser paints
+  const streamed = overviewRows(db);
+  assert.deepEqual(
+    streamed.rows.map((r) => [r.session.sessionId, r.depth]),
+    [
+      ["sess-parent", 0],
+      ["sess-child", 1],
+    ],
+  );
+  assert.deepEqual(streamed.sessions.map((s) => s.sessionId), data.sessions.map((s) => s.sessionId));
+  assert.deepEqual(streamed.tree, data.tree);
+  assert.deepEqual(streamed.stats, data.stats);
 });
 
 test("v1 import is on by default, labeled v1, read-only, and disableable", (t) => {
