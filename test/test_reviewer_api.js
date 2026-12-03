@@ -285,6 +285,18 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(appjs, /LIST_BATCH_SIZE/);
   assert.match(appjs, /CARD_BATCH_SIZE/);
   assert.match(appjs, /requestAnimationFrame/);
+  // reopening a reviewed session must wait out the screen transition, then
+  // glide to the saved card instead of being reset to the top by clearProps.
+  assert.match(appjs, /scroll:\s*false/);
+  assert.match(appjs, /scrollToCard\(resume, \{ behavior: "smooth" \}\)/);
+  assert.match(appjs, /onComplete/);
+  assert.match(appjs, /loadEarlierCards/);
+  assert.match(appjs, /CARD_PREFETCH_PX/);
+  assert.match(appjs, /resumeGliding/);
+  assert.match(appjs, /scrollend/);
+  const juicejs = await (await h.req("/juice.js")).text();
+  assert.match(juicejs, /direction = "forward", onComplete/);
+  assert.match(juicejs, /onComplete\?\.\(\)/);
   const gsap = await (await h.req("/vendor/gsap.min.js")).text();
   assert.match(gsap.slice(0, 400), /GSAP 3\.13\.0/);
   assert.match(gsap.slice(0, 400), /license/i);

@@ -197,7 +197,7 @@ export function onSessionRated(anchor) {
  * from the right; back = new screen enters from the left. returns the
  * timeline so callers can skip the fallback hidden-toggle when juice is on.
  */
-export function onScreenTransition(fromEl, toEl, { direction = "forward" } = {}) {
+export function onScreenTransition(fromEl, toEl, { direction = "forward", onComplete } = {}) {
   if (!enabled || !gsap || !fromEl || !toEl) return null;
   screenTween?.kill();
   screenTween = null;
@@ -211,6 +211,7 @@ export function onScreenTransition(fromEl, toEl, { direction = "forward" } = {})
       fromEl.classList.add("hidden");
       gsap.set([fromEl, toEl], { clearProps: "transform,opacity" });
       screenTween = null;
+      onComplete?.();
     },
   });
   tl.to(fromEl, { xPercent: -dir * 12, opacity: 0, duration: 0.28, ease: "power2.in" }, 0)
