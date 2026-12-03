@@ -64,6 +64,7 @@ button.secondary { background: var(--panel-2); color: var(--fg); }
 .chip.v1 { color: #ffd479; border: 1px solid #6a5524; background: #2a2414; }
 .chip.rating { color: #041018; background: var(--good); font-weight: 700; }
 .chip.unreviewed { color: var(--warn); border: 1px solid #6a5424; }
+.chip.when { font-variant-numeric: tabular-nums; }
 .chip.version {
   background: transparent; border: 1px solid #263149; color: #72809a;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .68rem;
