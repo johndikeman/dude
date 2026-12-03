@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   formatUsd,
   formatDuration,
+  formatCentralDateTime,
   ratingLabel,
   ratingAnchors,
   itemTitle,
@@ -30,6 +31,14 @@ test("formatUsd: zero, cents, sub-cent, micro-cent", () => {
   assert.equal(formatUsd(0.0000042), "$0.000004");
   assert.equal(formatUsd(0.000000042), "<$0.000001");
   assert.equal(formatUsd(null), "$0.00");
+});
+
+test("formatCentralDateTime: central timezone, invalid input", () => {
+  assert.match(formatCentralDateTime("2026-12-03T16:03:29Z"), /^Dec 3, 2026, 10:03\s?AM\s?CST$/);
+  assert.match(formatCentralDateTime("2026-06-01T17:00:00Z"), /^Jun 1, 2026, 12:00\s?PM\s?CDT$/);
+  assert.equal(formatCentralDateTime(null), "");
+  assert.equal(formatCentralDateTime(""), "");
+  assert.equal(formatCentralDateTime("not a date"), "");
 });
 
 test("formatDuration: seconds, minutes, hours", () => {

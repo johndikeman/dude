@@ -41,6 +41,27 @@ export function formatUsd(value) {
   return "<$0.000001";
 }
 
+/** john is in austin; session timestamps are always rendered in central time. */
+export const REVIEW_TIME_ZONE = "America/Chicago";
+
+const CENTRAL_DATETIME = new Intl.DateTimeFormat("en-US", {
+  timeZone: REVIEW_TIME_ZONE,
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZoneName: "short",
+});
+
+/** session datetime in central time, e.g. `Dec 3, 2026, 10:03 AM CST`. */
+export function formatCentralDateTime(value) {
+  if (value == null || value === "") return "";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return CENTRAL_DATETIME.format(date);
+}
+
 /** compact duration: seconds under a minute, whole minutes under an hour, hours. */
 export function formatDuration(ms) {
   const n = Math.max(0, Number(ms) || 0);

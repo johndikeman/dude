@@ -277,6 +277,7 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(appjs, /closeDrawer\("left"\)/);
   assert.match(appjs, /\/progress/);
   assert.match(appjs, /resumeIndex/);
+  assert.match(appjs, /formatCentralDateTime/);
   assert.match(appjs, /\/api\/overview/);
   assert.match(appjs, /\/api\/overview\/stream/);
   assert.match(appjs, /getReader\(\)/);

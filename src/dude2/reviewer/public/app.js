@@ -5,6 +5,7 @@
 import {
   formatUsd,
   formatDuration,
+  formatCentralDateTime,
   ratingAnchors,
   ITEM_TAGS,
   itemTitle,
@@ -113,6 +114,7 @@ function rowFor(session, isChild = false) {
     : "";
   const model = session.models?.[0] ?? "unknown";
   const name = session.runId || session.sessionId;
+  const when = formatCentralDateTime(session.startedAt);
   const progress = session.progress ?? { total: session.itemCount ?? 0 };
   const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
   return `
@@ -120,7 +122,7 @@ function rowFor(session, isChild = false) {
       <div class="session-name">${escapeHtml(name)}</div>
       <div class="session-badge">${v1}${rating}${unreviewed}</div>
       <div class="session-meta">
-        ${version} ${chip(model)} ${chip(formatUsd(session.costUsd))} ${chip(formatDuration(
+        ${when ? chip(when, "when") : ""} ${version} ${chip(model)} ${chip(formatUsd(session.costUsd))} ${chip(formatDuration(
           Date.parse(session.endedAt ?? 0) - Date.parse(session.startedAt ?? 0) || 0,
         ))}
         ${session.turns} turns · ${session.toolCalls} tools${session.errors ? ` · ${session.errors} errors` : ""}
@@ -650,7 +652,8 @@ async function openSession(sessionId) {
   const versionBits = (session.dudeVersions?.length ? session.dudeVersions : session.dudeVersion ? [session.dudeVersion] : [])
     .map((v) => shortHash(v))
     .join(" → ");
-  $("session-sub").textContent = `${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${versionBits ? ` · ${versionBits}` : ""}`;
+  const when = formatCentralDateTime(session.startedAt);
+  $("session-sub").textContent = `${when ? `${when} · ` : ""}${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${versionBits ? ` · ${versionBits}` : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
   showScreen("review", "forward");
   renderSessionRating();
