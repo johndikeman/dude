@@ -226,3 +226,9 @@ export function latestRunForChannel(db, channelId) {
 export function attachRun(db, queueId, runId) {
   db.prepare("UPDATE queue SET run_id = ? WHERE id = ?").run(runId, queueId);
 }
+
+/** persist the discord thread/channel created for a queue entry, so replies
+ * in that thread still map back to the session after a dispatcher restart. */
+export function attachChannel(db, queueId, channelId) {
+  db.prepare("UPDATE queue SET channel_id = ? WHERE id = ?").run(channelId, queueId);
+}
