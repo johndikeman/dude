@@ -90,7 +90,7 @@ test("prepareEngineeringThread creates the seeded project thread once and reuses
   assert.deepEqual(Object.keys(readEngineeringThreads(cfg.engThreadsFile)).sort(), ["project:alpha", "project:beta"]);
 });
 
-test("drainOne routes engineering runs into their thread; non-eng stays in notify channel", async (t) => {
+test("drainOne routes engineering runs into their stable thread", async (t) => {
   const { cfg, db } = sandbox(t);
   const gateway = threadGateway();
   const dispatcher = createDispatcher({
@@ -109,10 +109,12 @@ test("drainOne routes engineering runs into their thread; non-eng stays in notif
   assert.deepEqual(gateway.typingStarted, ["thread-1", "thread-1"]);
   assert.equal(gateway.created.length, 1);
 
+  // non-engineering runs create their own fresh session thread (rather than
+  // posting individual messages into the notify channel).
   enqueue(db, { source: "schedule", type: "prompt", context: "ordinary scheduled work" });
   assert.equal(await dispatcher.drainOne(), true);
-  assert.equal(gateway.typingStarted.at(-1), "general", "non-engineering runs keep the old fallback behavior");
-  assert.equal(gateway.created.length, 1, "non-engineering runs do not create engineering threads");
+  assert.equal(gateway.typingStarted.at(-1), "thread-2");
+  assert.equal(gateway.created.length, 2);
 });
 
 test("thread creation failures fall back to the notify channel without blocking the run", async (t) => {

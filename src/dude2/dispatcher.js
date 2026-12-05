@@ -36,6 +36,7 @@ import {
   dedupeKeyFor,
   latestRunForChannel,
   attachRun,
+  attachChannel,
 } from "./queue.js";
 import {
   registerRun,
@@ -235,6 +236,25 @@ export function writeEngineeringThreads(file, threads, fsMod = fs) {
 }
 
 /**
+ * the seed (name + first message) for a one-run session thread. the initial
+ * message is what discord hangs the thread off, so keep it short and useful —
+ * it names the trigger, not the whole context (which can be a 100KB checklist).
+ */
+export function sessionThreadSeed(entry = {}) {
+  const purpose = entry.context?.match(/^purpose:\s*(\S+)/m)?.[1] ?? null;
+  const label = entry.trigger?.trim() || (purpose ? `purpose ${purpose}` : null) || entry.source || "agent session";
+  const name = `dude: ${label}`.slice(0, 100);
+  const lines = [
+    `### dude session: **${label}**`,
+    `source: \`${entry.source || "unknown"}\`${entry.type ? ` · type: \`${entry.type}\`` : ""}`,
+    "this thread collects this run and any agent sessions it spawns. reply here to continue the session.",
+  ];
+  const snippet = String(entry.context ?? "").trim().split("\n")[0].trim();
+  if (snippet) lines.push("", `> ${snippet.slice(0, 300)}`);
+  return { name, initialMessage: lines.join("\n") };
+}
+
+/**
  * make sure an engineering entry has a thread channelId before spawn. creates
  * (and seeds) the thread on first use, then reuses it for every later stage.
  * best-effort: a missing gateway/permission must never block the run (it just
@@ -268,6 +288,30 @@ export async function prepareEngineeringThread(entry, { config, gateway, fsMod =
       createdAt: new Date().toISOString(),
     };
     writeEngineeringThreads(file, threads, fsMod);
+    return { ...entry, channelId: created.channelId };
+  } catch {
+    return entry;
+  }
+}
+
+/**
+ * give every non-engineering run without a channel its own self-contained
+ * discord thread. discord prompts already arrive in a thread; child runs and
+ * file-watch/schedule runs inherit or create one. engineering keeps its
+ * stable per-project threads (one pipeline = one thread across stages).
+ * best-effort: thread creation failure falls back to the notify channel.
+ */
+export async function prepareSessionThread(entry, { config, gateway, fsMod = fs }) {
+  if (engineeringThreadKey(entry)) {
+    return prepareEngineeringThread(entry, { config, gateway, fsMod });
+  }
+  if (entry.channelId) return entry;
+  const parentChannelId = config.notifyChannelId || null;
+  if (!parentChannelId || !gateway?.createThread) return entry;
+  const seed = sessionThreadSeed(entry);
+  try {
+    const created = await gateway.createThread({ parentChannelId, ...seed });
+    if (!created?.channelId) return entry;
     return { ...entry, channelId: created.channelId };
   } catch {
     return entry;
@@ -333,9 +377,15 @@ export function createDispatcher({
   async function drainOne() {
     const entry = claimNext(db);
     if (!entry) return false;
-    // engineering runs get a stable, self-contained thread per project. this
-    // is async (discord thread creation), so the tick/reap loop awaits it.
-    const prepared = await prepareEngineeringThread(entry, { config, gateway });
+    // every run gets a self-contained thread: engineering runs reuse one
+    // stable thread per project, everything else gets a fresh session thread.
+    // this is async (discord thread creation), so the tick/reap loop awaits it.
+    const prepared = await prepareSessionThread(entry, { config, gateway });
+    if (prepared.channelId && prepared.channelId !== entry.channelId) {
+      // remember the thread on the queue row: a reply there re-prompts this
+      // session even after a dispatcher restart.
+      attachChannel(db, entry.id, prepared.channelId);
+    }
     const spawned = spawnRun(prepared);
     if (!spawned) {
       // cap hit: put it back for the next tick (not lost, just deferred)
