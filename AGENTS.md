@@ -22,10 +22,12 @@ repos:
    the sqlite queue (`src/dude2/queue.js`).
 2. `src/dude2/dispatcher.js` claims work, enforces the concurrency cap,
    registers the run, and starts a child through `run-executor.js`.
-3. every discord prompt gets its own thread. thread follow-ups resume the same
-   run id; child runs inherit the thread. typing refreshes every 8 seconds from
-   spawn until exit. replies are files consumed by the dispatcher, never a
-   second discord client inside the run.
+3. every discord prompt gets its own thread, and every other run (file-watch,
+   schedule, resume, api) gets a fresh seeded thread too — engineering keeps
+   one stable thread per project across its stages. thread follow-ups resume
+   the same run id; child runs inherit the thread. typing refreshes every 8
+   seconds from spawn until exit. replies are files consumed by the dispatcher,
+   never a second discord client inside the run.
 4. the run gets isolated pi sessions plus `discord_send`, `spawn_run`,
    `discord_presence`, `op_read`, and `session_query` from
    `src/dude2/api-extension.js`.
