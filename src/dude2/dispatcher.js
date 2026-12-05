@@ -242,7 +242,9 @@ export function writeEngineeringThreads(file, threads, fsMod = fs) {
  */
 export function sessionThreadSeed(entry = {}) {
   const purpose = entry.context?.match(/^purpose:\s*(\S+)/m)?.[1] ?? null;
-  const label = entry.trigger?.trim() || (purpose ? `purpose ${purpose}` : null) || entry.source || "agent session";
+  const label = (entry.trigger?.trim() || (purpose ? `purpose ${purpose}` : null) || entry.source || "agent session")
+    .replace(/\s+/g, " ")
+    .trim();
   const name = `dude: ${label}`.slice(0, 100);
   const lines = [
     `### dude session: **${label}**`,
