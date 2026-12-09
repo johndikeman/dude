@@ -57,7 +57,7 @@ import {
 import { buildRunInvocation } from "./run-executor.js";
 import { sessionIdFromPath } from "./reviewer/parse.js";
 import { startPresenceCycler } from "./presence.js";
-import { pollWatchFiles, rebaselineWatchFiles } from "./file-watcher.js";
+import { pollWatchFiles } from "./file-watcher.js";
 import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
 import {
   openLogIndex,
@@ -423,10 +423,6 @@ export function createDispatcher({
         }
         recordRunEnd(config, logIndex, { runId, exitCode });
         recordSessionRefFromDir(config, logIndex, runId);
-        if (config.fileWatchEnabled && exitCode === 0) {
-          const keys = rebaselineWatchFiles({ cfg: config });
-          if (keys.length) log("file-watch", `re-baselined ${keys.join(", ")} after clean run ${runId}`);
-        }
         typingByQueue[queueId]?.();
         delete typingByQueue[queueId];
         delete runsByQueue[queueId];
@@ -673,7 +669,11 @@ if (isMain) {
       pollWatchFiles({ cfg, db }); // baseline existing indexes without firing
       const watchTimer = setInterval(() => {
         try {
-          for (const fired of pollWatchFiles({ cfg, db })) {
+          for (const fired of pollWatchFiles({
+            cfg,
+            db,
+            onObserve: (ev) => log("file-watch", `change detected in ${ev.key} (${ev.hash.slice(0, 8)}); fires in ${Math.round(cfg.fileQuietMs / 60000)}m if quiet`),
+          })) {
             log("file-watch", `${fired.key} quiet period elapsed -> queue #${fired.queueId}`);
           }
         } catch (e) {

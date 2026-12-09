@@ -1,0 +1,116 @@
+/**
+ * watch-state-sync — helpers used by the dude2 pi extension that keeps
+ * `~/.config/dude2/watch-state.json` in sync with the agent's OWN writes to
+ * the vault indexes.
+ *
+ * why this exists: the dispatcher used to re-baseline every watched index
+ * after each clean run. that suppressed self-trigger cascades, but it also
+ * swallowed *human* edits made while the run was in flight — john adds a
+ * checkbox in obsidian, a background run finishes five minutes later, and
+ * the edit is marked as "seen" without ever firing. the fix is to attribute
+ * changes to the tool call that made them: if a watched index changed while
+ * one of the agent's tool calls was executing, that call re-baselines it
+ * immediately; anything else stays pending and fires after the quiet period.
+ *
+ * the file hash / state helpers deliberately mirror src/dude2/file-watcher.js
+ * (checklistHash + the state shape) without importing it: extension files are
+ * copied into the nix store and concatenated into pi's extensions dir by the
+ * flake, so they must stay self-contained. this module is the testable half;
+ * watch-state-sync.ts is the thin pi hook.
+ *
+ * it is also copied into ~/.pi/agent/extensions/, where pi tries to load every
+ * file as an extension — the no-op default export below makes that harmless.
+ */
+import fs from "fs";
+import path from "path";
+import crypto from "crypto";
+
+export function checklistHash(content) {
+  const lines = content.split("\n").filter((line) => /^\s*- \[[ xX]\]/.test(line));
+  return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
+/** default env lookup that mirrors src/dude2/config.js exactly */
+export function watchFilesFromEnv(env = process.env) {
+  const home = env.HOME || "/tmp";
+  const configDir = env.DUDE2_CONFIG_DIR || path.join(home, ".config/dude2");
+  const obsidianDir = env.DUDE2_OBSIDIAN_DIR || path.join(home, "vault");
+  return {
+    stateFile: env.DUDE2_WATCH_STATE_FILE || path.join(configDir, "watch-state.json"),
+    files: [
+      { key: "dude2-tasks", file: env.DUDE2_TASKS_FILE || path.join(obsidianDir, "dude2-tasks.md") },
+      { key: "ai-projects", file: env.DUDE2_PROJECTS_FILE || path.join(obsidianDir, "ai-projects-dude2.md") },
+    ],
+  };
+}
+
+/**
+ * snapshot the checklist hash of every watched index. unreadable files are
+ * skipped (a missing index has nothing to attribute). returns a plain object
+ * `{key: hash}` so it can be stashed on the tool-call event.
+ */
+export function snapshotWatchHashes({ files, fsMod = fs }) {
+  const snapshot = {};
+  for (const { key, file } of files) {
+    try {
+      snapshot[key] = checklistHash(fsMod.readFileSync(file, "utf8"));
+    } catch {
+      /* missing/unreadable: no baseline, don't attribute anything to it */
+    }
+  }
+  return snapshot;
+}
+
+function readState(file, fsMod) {
+  try {
+    const parsed = JSON.parse(fsMod.readFileSync(file, "utf8"));
+    return { files: parsed.files ?? {} };
+  } catch {
+    return { files: {} };
+  }
+}
+
+function writeState(file, state, fsMod) {
+  fsMod.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  fsMod.writeFileSync(tmp, JSON.stringify(state, null, 2));
+  fsMod.renameSync(tmp, file);
+}
+
+/**
+ * re-baseline the files whose checklist changed between `before` (taken at
+ * tool_execution_start) and now. only files present in the before snapshot are
+ * considered, and only changed ones are touched, so unrelated pending state
+ * (e.g. a human edit in the other index) survives.
+ *
+ * returns the list of keys that were re-baselined.
+ */
+export function syncAttributedChanges({ stateFile, files, before, fsMod = fs, now = Date.now() }) {
+  if (!stateFile || !before) return [];
+  const after = snapshotWatchHashes({ files, fsMod });
+  const changed = files.filter(({ key }) => before[key] && after[key] && before[key] !== after[key]);
+  if (!changed.length) return [];
+
+  // re-read immediately before writing: the dispatcher may have written
+  // pending state for a different index in the meantime and we must not
+  // clobber it (the windows are tiny thanks to atomic renames).
+  const state = readState(stateFile, fsMod);
+  const synced = [];
+  for (const { key } of changed) {
+    state.files[key] = { hash: after[key], pendingHash: null, lastChangedAt: null };
+    synced.push(key);
+  }
+  writeState(stateFile, state, fsMod);
+  return synced;
+}
+
+/** convenience wrapper: full attribution pass for one finished tool call */
+export function syncAfterToolCall({ env = process.env, before } = {}) {
+  const { stateFile, files } = watchFilesFromEnv(env);
+  return syncAttributedChanges({ stateFile, files, before });
+}
+
+// no-op extension factory: this file is copied into pi's extensions dir, where
+// every script is loaded as an extension. the real hooking lives in
+// watch-state-sync.ts.
+export default function () { /* no-op helper module */ }

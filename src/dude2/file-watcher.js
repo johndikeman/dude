@@ -41,7 +41,14 @@ function checklist(content) {
 }
 
 /** poll both indexes; baseline first sight, then fire only after quietMs without edits. */
-export function pollWatchFiles({ cfg, db, now = Date.now(), fsMod = fs, enqueueImpl = enqueue }) {
+export function pollWatchFiles({
+  cfg,
+  db,
+  now = Date.now(),
+  fsMod = fs,
+  enqueueImpl = enqueue,
+  onObserve = null,
+}) {
   let state = readState(cfg.watchStateFile, fsMod);
   const fired = [];
   for (const spec of watchSpecs(cfg)) {
@@ -60,11 +67,13 @@ export function pollWatchFiles({ cfg, db, now = Date.now(), fsMod = fs, enqueueI
     if (previous.pendingHash && previous.pendingHash !== hash) {
       previous.pendingHash = hash;
       previous.lastChangedAt = now;
+      onObserve?.({ key: spec.key, hash, replaced: true });
       continue;
     }
     if (!previous.pendingHash && previous.hash !== hash) {
       previous.pendingHash = hash;
       previous.lastChangedAt = now;
+      onObserve?.({ key: spec.key, hash, replaced: false });
       continue;
     }
     if (previous.pendingHash && now - previous.lastChangedAt >= cfg.fileQuietMs) {
@@ -80,32 +89,14 @@ export function pollWatchFiles({ cfg, db, now = Date.now(), fsMod = fs, enqueueI
 }
 
 /**
- * re-baseline every watched index to its current checklist hash. called by
- * the dispatcher after a clean run so the run's OWN edits to ai-tasks /
- * ai-projects don't trigger another run ~7 minutes later (the self-trigger
- * cascade v1's wait runner also guards against). human edits made after the
- * rebaseline still fire normally.
+ * NOTE (2026-12-08): the old post-run `rebaselineWatchFiles()` used to wipe
+ * every watched index's pending state after a clean run. that swallowed human
+ * edits made *while* a run was in flight (john syncs a checkbox, an unrelated
+ * run finishes minutes later, the checkbox never fires). self-edits are now
+ * re-baselined at write time by the dude2-watch-state-sync pi extension
+ * (src/dude2/watch-state-sync.js), which attributes a change to the tool call
+ * that made it instead of to the run's end.
  */
-export function rebaselineWatchFiles({ cfg, now = Date.now(), fsMod = fs }) {
-  let state = readState(cfg.watchStateFile, fsMod);
-  const rebaselined = [];
-  for (const spec of watchSpecs(cfg)) {
-    let content;
-    try {
-      content = fsMod.readFileSync(spec.file, "utf8");
-    } catch {
-      continue;
-    }
-    state.files[spec.key] = {
-      hash: checklistHash(content),
-      pendingHash: null,
-      lastChangedAt: null,
-    };
-    rebaselined.push(spec.key);
-  }
-  if (rebaselined.length) writeState(cfg.watchStateFile, state, fsMod);
-  return rebaselined;
-}
 
 function readState(file, fsMod) {
   try {

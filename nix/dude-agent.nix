@@ -87,7 +87,13 @@ let
   syncService = name: vaultPath: {
     name = if name == "main" then "obsidian-sync" else "obsidian-sync-${name}";
     value = {
-      Unit = { Description = "Obsidian continuous sync (${name})"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };
+      # StartLimitIntervalSec = 0 disables systemd's restart-rate limiting.
+      # bug (2026-12-08): a disk-full window made the sync daemon fail fast
+      # three times, systemd gave up permanently, and john's obsidian-synced
+      # checkboxes never landed on the vps for 11h (dude2's watcher had
+      # nothing to see). RestartSec still backs off so a broken config can't
+      # spin the unit.
+      Unit = { Description = "Obsidian continuous sync (${name})"; After = [ "network.target" ]; StartLimitIntervalSec = 0; };
       Service = {
         Type = "simple";
         ExecStartPre = [ "-${obLoginScript}" "-${syncSetup name vaultPath}" ];
@@ -218,6 +224,12 @@ in
       # package; with both modules imported the plain (higher priority) value wins.
       home.file.".pi/agent/extensions/pi-langfuse-traces.ts".source = lib.mkDefault
         "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/pi-langfuse-traces.ts";
+      # re-baseline watch-state.json at write time for the agent's own edits to
+      # the vault indexes (attributed per tool call, see src/dude2/watch-state-sync).
+      home.file.".pi/agent/extensions/dude2-watch-state-sync.ts".source = lib.mkDefault
+        "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/dude2-watch-state-sync.ts";
+      home.file.".pi/agent/extensions/dude2-watch-state-sync.js".source = lib.mkDefault
+        "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/dude2-watch-state-sync.js";
 
       # declarative pi model overrides (see piModelsJson option)
     }
