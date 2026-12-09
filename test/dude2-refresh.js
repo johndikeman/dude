@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { pollWatchFiles, rebaselineWatchFiles } from "../src/dude2/file-watcher.js";
+import { pollWatchFiles } from "../src/dude2/file-watcher.js";
+import { snapshotWatchHashes, syncAttributedChanges, watchFilesFromEnv } from "../src/dude2/watch-state-sync.js";
 import { loadConfig } from "../src/dude2/config.js";
 import { openQueue, peekNext, enqueue } from "../src/dude2/queue.js";
 import { skillsForContext } from "../src/purposes/eng-orchestrator.js";
@@ -40,20 +41,51 @@ test("file watcher baselines, debounces rapid edits, and enqueues only after sev
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "same settled edit never refires");
 });
 
-test("clean-run rebaseline suppresses self-trigger but keeps later human edits", (t) => {
+test("tool-attributed self-edit is re-baselined at write time and never refires", (t) => {
   const { cfg, db } = sandbox(t);
+  const env = { HOME: path.dirname(path.dirname(cfg.configDir)), DUDE2_CONFIG_DIR: cfg.configDir, DUDE2_OBSIDIAN_DIR: cfg.obsidianDir };
+  const { stateFile, files } = watchFilesFromEnv(env);
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 1000 }), []);
+  const before = snapshotWatchHashes({ files });
+  // the agent edits the index inside a tool call
   fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] second\n");
-  assert.deepEqual(pollWatchFiles({ cfg, db, now: 1100 }), []);
-  // emulate the agent's own edit being settled while the run is finishing
-  assert.deepEqual(rebaselineWatchFiles({ cfg, now: 1200 }), ["dude2-tasks", "ai-projects"]);
-  assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "agent self-edit must not refire after rebaseline");
-  // a later edit is still picked up and fires after the quiet period
+  assert.deepEqual(syncAttributedChanges({ stateFile, files, before }), ["dude2-tasks"]);
+  assert.deepEqual(pollWatchFiles({ cfg, db, now: 5000 }), [], "agent self-edit must not refire");
+  // a later human edit still fires after the quiet period
   fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] second\n- [ ] third\n");
   assert.deepEqual(pollWatchFiles({ cfg, db, now: 5100 }), []);
   const fired = pollWatchFiles({ cfg, db, now: 5200 });
   assert.equal(fired.length, 1);
   assert.equal(fired[0].key, "dude2-tasks");
+});
+
+test("human edit between tool calls is NOT swallowed at run end", (t) => {
+  const { cfg, db } = sandbox(t);
+  const env = { HOME: path.dirname(path.dirname(cfg.configDir)), DUDE2_CONFIG_DIR: cfg.configDir, DUDE2_OBSIDIAN_DIR: cfg.obsidianDir };
+  const { stateFile, files } = watchFilesFromEnv(env);
+  assert.deepEqual(pollWatchFiles({ cfg, db, now: 1000 }), []);
+  // the agent's tool call starts and ends without touching the index
+  const before = snapshotWatchHashes({ files });
+  assert.deepEqual(syncAttributedChanges({ stateFile, files, before }), []);
+  // ... then john's obsidian-synced checkbox lands, mid-run but between calls
+  fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] human checkbox\n");
+  pollWatchFiles({ cfg, db, now: 1100 }); // observed, now pending
+  const fired = pollWatchFiles({ cfg, db, now: 1200 });
+  assert.equal(fired.length, 1, "human edit must still fire");
+  assert.equal(fired[0].key, "dude2-tasks");
+});
+
+test("watcher change observations are reported for logging", (t) => {
+  const { cfg, db } = sandbox(t);
+  const observed = [];
+  pollWatchFiles({ cfg, db, now: 1000 });
+  fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] second\n");
+  pollWatchFiles({ cfg, db, now: 1100, onObserve: (ev) => observed.push(ev) });
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0].key, "dude2-tasks");
+  assert.equal(observed[0].replaced, false);
+  pollWatchFiles({ cfg, db, now: 1150, onObserve: (ev) => observed.push(ev) });
+  assert.equal(observed.length, 1, "unchanged pending state is not re-reported");
 });
 
 test("task watcher uses dude2-tasks.md instead of v1's ai-tasks.md", (t) => {
