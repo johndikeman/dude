@@ -75,6 +75,31 @@ test("human edit between tool calls is NOT swallowed at run end", (t) => {
   assert.equal(fired[0].key, "dude2-tasks");
 });
 
+test("a clean run finishing does not re-baseline a pending human edit (2026-12-09 incident)", (t) => {
+  const { cfg, db } = sandbox(t);
+  assert.deepEqual(pollWatchFiles({ cfg, db, now: 1000 }), []);
+  enqueue(db, { source: "schedule", type: "prompt", context: "unrelated scheduled work" });
+  const child = { exitCode: null, signalCode: null };
+  const dispatcher = createDispatcher({
+    config: { ...cfg, notifyChannelId: "notify" },
+    db,
+    spawnRunImpl: () => child,
+  });
+  dispatcher.spawnRun(peekNext(db));
+
+  // john's obsidian-synced checkbox lands while the run is in flight
+  fs.writeFileSync(cfg.tasksFile, "- [ ] first\n- [ ] john checkbox\n");
+  pollWatchFiles({ cfg, db, now: 1100 }); // observed, quiet timer starts
+
+  // the unrelated run finishes cleanly *before* the quiet period elapses
+  child.exitCode = 0;
+  dispatcher.reapFinished();
+
+  const fired = pollWatchFiles({ cfg, db, now: 1200 });
+  assert.equal(fired.length, 1, "run end must not swallow the pending edit");
+  assert.equal(fired[0].key, "dude2-tasks");
+});
+
 test("watcher change observations are reported for logging", (t) => {
   const { cfg, db } = sandbox(t);
   const observed = [];
