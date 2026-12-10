@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import {
+import watchStateSync, {
   checklistHash,
   snapshotWatchHashes,
   syncAfterToolCall,
@@ -20,7 +20,10 @@ function sandbox(t) {
   const env = {
     HOME: root,
     DUDE2_CONFIG_DIR: path.join(root, ".config/dude2"),
+    DUDE2_WATCH_STATE_FILE: path.join(root, ".config/dude2/watch-state.json"),
     DUDE2_OBSIDIAN_DIR: vault,
+    DUDE2_TASKS_FILE: path.join(vault, "dude2-tasks.md"),
+    DUDE2_PROJECTS_FILE: path.join(vault, "ai-projects-dude2.md"),
   };
   fs.mkdirSync(env.DUDE2_CONFIG_DIR, { recursive: true });
   fs.writeFileSync(path.join(vault, "dude2-tasks.md"), "- [ ] one\n");
@@ -103,4 +106,46 @@ test("missing files and missing markers are no-ops", (t) => {
   // no snapshot at all (extension missed the start event) -> nothing happens
   assert.deepEqual(syncAttributedChanges({ stateFile, files, before: null }), []);
   assert.deepEqual(syncAfterToolCall({ env: {}, before }), []);
+});
+
+test("extension factory registers the tool hooks and re-baselines its own write", async (t) => {
+  const { env, stateFile, vault } = sandbox(t);
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  Object.assign(process.env, env);
+
+  const handlers = new Map();
+  watchStateSync({ on: (name, fn) => handlers.set(name, fn) });
+  assert.ok(handlers.has("tool_execution_start"), "start hook registered");
+  assert.ok(handlers.has("tool_execution_end"), "end hook registered");
+
+  const event = { toolCallId: "call-1", toolName: "bash" };
+  const start = handlers.get("tool_execution_start");
+  const end = handlers.get("tool_execution_end");
+
+  await start(event);
+  fs.writeFileSync(path.join(vault, "dude2-tasks.md"), "- [x] one\n");
+  await end(event);
+
+  assert.deepEqual(readState(stateFile).files["dude2-tasks"], {
+    hash: checklistHash("- [x] one\n"), pendingHash: null, lastChangedAt: null,
+  });
+});
+
+test("extension factory ignores a tool call it never snapshotted", async (t) => {
+  const { env, stateFile } = sandbox(t);
+  const saved = { ...process.env };
+  t.after(() => {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+  });
+  Object.assign(process.env, env);
+
+  const handlers = new Map();
+  watchStateSync({ on: (name, fn) => handlers.set(name, fn) });
+  await handlers.get("tool_execution_end")({ toolCallId: "unknown", toolName: "bash" });
+  assert.equal(fs.existsSync(stateFile), false, "no snapshot means no state write");
 });

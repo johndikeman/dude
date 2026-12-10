@@ -124,14 +124,12 @@
               cp ${./src/langfuse/pi-langfuse-traces.ts} $out/extensions/pi-langfuse-traces.ts
               cp ${./src/wait-runner/tasks-wait-state-sync.ts} $out/extensions/tasks-wait-state-sync.ts
               cp ${./src/wait-runner/tasks-wait-state.js} $out/extensions/tasks-wait-state.js
-              cp ${./src/dude2/watch-state-sync.ts} $out/extensions/dude2-watch-state-sync.ts
               cp ${./src/dude2/watch-state-sync.js} $out/extensions/dude2-watch-state-sync.js
             '';
             passthru.extensions = {
               "pi-langfuse-traces.ts" = ./src/langfuse/pi-langfuse-traces.ts;
               "tasks-wait-state-sync.ts" = ./src/wait-runner/tasks-wait-state-sync.ts;
               "tasks-wait-state.js" = ./src/wait-runner/tasks-wait-state.js;
-              "dude2-watch-state-sync.ts" = ./src/dude2/watch-state-sync.ts;
               "dude2-watch-state-sync.js" = ./src/dude2/watch-state-sync.js;
             };
           };

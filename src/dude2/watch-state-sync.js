@@ -15,11 +15,12 @@
  * the file hash / state helpers deliberately mirror src/dude2/file-watcher.js
  * (checklistHash + the state shape) without importing it: extension files are
  * copied into the nix store and concatenated into pi's extensions dir by the
- * flake, so they must stay self-contained. this module is the testable half;
- * watch-state-sync.ts is the thin pi hook.
- *
- * it is also copied into ~/.pi/agent/extensions/, where pi tries to load every
- * file as an extension — the no-op default export below makes that harmless.
+ * flake, so they must stay self-contained. this file is BOTH the testable
+ * helper module and the pi extension (default export below) — pi cannot
+ * resolve a relative import from a .ts extension file, so the hook must not
+ * live in a separate module (incident 2026-12-10: the extension silently
+ * failed to load, self-edits to dude2-tasks.md kept cascading into a second
+ * run ~7 minutes later).
  */
 import fs from "fs";
 import path from "path";
@@ -110,7 +111,40 @@ export function syncAfterToolCall({ env = process.env, before } = {}) {
   return syncAttributedChanges({ stateFile, files, before });
 }
 
-// no-op extension factory: this file is copied into pi's extensions dir, where
-// every script is loaded as an extension. the real hooking lives in
-// watch-state-sync.ts.
-export default function () { /* no-op helper module */ }
+/**
+ * pi extension factory. self-contained: everything it needs is defined above
+ * in this file, so loading it from ~/.pi/agent/extensions/ has no relative
+ * module resolution to do.
+ */
+export default function (pi) {
+  const { stateFile, files } = watchFilesFromEnv();
+  if (!stateFile) return;
+
+  // toolCallId -> {key: hash} snapshot; tool calls run in parallel
+  const snapshots = new Map();
+
+  pi.on("tool_execution_start", async (event) => {
+    try {
+      const id = event?.toolCallId;
+      if (!id) return;
+      snapshots.set(id, snapshotWatchHashes({ files }));
+    } catch (err) {
+      console.error(`[watch-state-sync] snapshot failed: ${err?.message ?? err}`);
+    }
+  });
+
+  pi.on("tool_execution_end", async (event) => {
+    try {
+      const id = event?.toolCallId;
+      const before = id ? snapshots.get(id) : undefined;
+      if (id) snapshots.delete(id);
+      if (!before) return;
+      const synced = syncAttributedChanges({ stateFile, files, before });
+      if (synced.length) {
+        console.error(`[watch-state-sync] re-baselined ${synced.join(", ")} after ${event?.toolName ?? "tool"}`);
+      }
+    } catch (err) {
+      console.error(`[watch-state-sync] sync failed: ${err?.message ?? err}`);
+    }
+  });
+}

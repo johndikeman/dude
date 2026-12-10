@@ -226,8 +226,6 @@ in
         "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/pi-langfuse-traces.ts";
       # re-baseline watch-state.json at write time for the agent's own edits to
       # the vault indexes (attributed per tool call, see src/dude2/watch-state-sync).
-      home.file.".pi/agent/extensions/dude2-watch-state-sync.ts".source = lib.mkDefault
-        "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/dude2-watch-state-sync.ts";
       home.file.".pi/agent/extensions/dude2-watch-state-sync.js".source = lib.mkDefault
         "${self.packages.${pkgs.stdenv.hostPlatform.system}.extensions}/extensions/dude2-watch-state-sync.js";
 
