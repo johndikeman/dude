@@ -31,5 +31,4 @@ the flow continues without a supervisor tick. testing-design is the exception:
 it stops for john's explicit sign-off. two failed test loops also stop and
 escalate. checkpoint each completed sub-step in the project doc log.`,
   skillPaths: skillsForContext,
-  trimBasePrompt: true,
 };

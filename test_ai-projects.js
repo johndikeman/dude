@@ -119,7 +119,6 @@ test("eng-orchestrator purpose injects a separate mandatory skill per stage", ()
   const cfg = purpose.default ?? purpose;
   assert.ok(cfg.prompt.length > 100);
   assert.ok(cfg.prompt.includes("eng-orchestrator"));
-  assert.equal(cfg.trimBasePrompt, true);
   for (const stage of ["gather", "testing-design", "implement", "test"]) {
     const selected = cfg.skillPaths(`project=x stage=${stage}`);
     assert.deepEqual(selected, [`engineering-${stage}`]);

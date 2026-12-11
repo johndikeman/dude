@@ -7,10 +7,9 @@
  *     prompt: string,          // purpose-specific system prompt, appended
  *                              // to the base dude prompt
  *     skillPaths?: string[] | ((context:string)=>string[]), // mandatory context-specific skills
- *     trimBasePrompt?: boolean // use the trimmed base prompt instead of the
- *                              // full ai-tasks-processing one (recommended:
- *                              // purpose runs shouldn't do task triage or
- *                              // log to the task file)
+ *
+ * Purpose runs always use the purpose prompt template in agent-prompt.js;
+ * they never inherit the task-index workflow.
  *   }
  *
  * The agent CLI is invoked as: dude-agent --once --purpose <name>
@@ -35,7 +34,7 @@ export function listPurposes(dir = PURPOSES_DIR) {
 
 /**
  * load a purpose config by name.
- * @returns {Promise<{name:string, description:string, prompt:string, skillPaths:string[], trimBasePrompt:boolean}|null>}
+ * @returns {Promise<{name:string, description:string, prompt:string, skillPaths:string[]}|null>}
  *          null for the default (no --purpose flag) invocation
  */
 export async function loadPurpose(name, dir = PURPOSES_DIR, context = "") {
@@ -58,7 +57,6 @@ export async function loadPurpose(name, dir = PURPOSES_DIR, context = "") {
     skillPaths: typeof cfg.skillPaths === "function"
       ? cfg.skillPaths(context ?? "")
       : (Array.isArray(cfg.skillPaths) ? cfg.skillPaths : []),
-    trimBasePrompt: cfg.trimBasePrompt === true,
   };
 }
 

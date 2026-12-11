@@ -127,7 +127,8 @@ export async function messageToRunInfo(message) {
       // missing thread permission must not drop the prompt; fall back to the channel
     }
   }
-  return { channelId, parentChannelId: sourceChannelId, threadId, content: message.content, messageId: message.id };
+  const author = message.author?.tag || message.author?.username || message.author?.id || null;
+  return { channelId, parentChannelId: sourceChannelId, threadId, content: message.content, messageId: message.id, author };
 }
 
 export function threadName(content = "agent session") {

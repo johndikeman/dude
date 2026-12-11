@@ -355,6 +355,10 @@ async function loadList() {
 }
 
 function itemBody(item) {
+  if (item.kind === "systemPrompt") {
+    return `<div class="section-label">persisted system prompt (pi + dude prompt)</div><div class="result-box"><pre>${escapeHtml(item.text ?? "")}</pre></div>
+      ${item.truncated ? `<div class="card-actions"><button class="secondary load-full" data-item="${escapeHtml(item.id)}">load full prompt</button></div>` : ""}`;
+  }
   if (item.kind === "user") return `<div class="card-body">${escapeHtml(item.text ?? "")}</div>`;
   if (item.kind === "assistant") {
     const thinking = item.thinking

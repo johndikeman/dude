@@ -43,6 +43,8 @@ export function classifyEntry(entry) {
       return "thinking_level_change";
     case "label":
       return "label";
+    case "custom":
+      return entry.customType === "dude_system_prompt" ? "systemPrompt" : "custom";
     case "message": {
       const role = entry.message?.role;
       if (role === "toolResult") return "toolResult";
@@ -168,6 +170,21 @@ export function buildItems(entries) {
     const kind = classifyEntry(entry);
     const id = entry.id ?? `entry-${items.length}`;
     const msg = entry.message ?? {};
+
+    if (kind === "systemPrompt") {
+      const fullText = String(entry.data?.text ?? "");
+      items.push({
+        id,
+        kind: "systemPrompt",
+        role: "system",
+        ts: entry.timestamp ?? null,
+        hash: entry.data?.hash ?? null,
+        text: truncatePreview(fullText, PREVIEW_LIMIT),
+        fullText: fullText.length > PREVIEW_LIMIT ? fullText : undefined,
+        truncated: fullText.length > PREVIEW_LIMIT,
+      });
+      continue;
+    }
 
     if (kind === "user") {
       const fullText = textOfContent(msg.content);

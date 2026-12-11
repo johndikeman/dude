@@ -126,3 +126,30 @@ test("giant user prompt is flagged truncated but full text stays available", () 
   assert.equal(items[0].fullText.length, 9000);
   assert.ok(items[0].text.length <= 8192);
 });
+
+test("system prompt: persisted custom entry becomes a reviewable card", () => {
+  const p = parseSession([
+    { type: "session", id: "s-sys", timestamp: "2026-12-10T10:00:00.000Z", cwd: "/tmp/w" },
+    {
+      type: "custom",
+      id: "sp1",
+      customType: "dude_system_prompt",
+      timestamp: "2026-12-10T10:00:01.000Z",
+      data: { text: "pi base prompt\n\ndude prompt", hash: "abc123def456" },
+    },
+    {
+      type: "message",
+      id: "u1",
+      timestamp: "2026-12-10T10:00:02.000Z",
+      message: { role: "user", content: [{ type: "text", text: "hello" }] },
+    },
+  ]);
+  const sp = p.items.find((i) => i.kind === "systemPrompt");
+  assert.ok(sp, "system prompt item present");
+  assert.equal(sp.id, "sp1");
+  assert.equal(sp.hash, "abc123def456");
+  assert.match(sp.text, /pi base prompt/);
+  assert.match(sp.text, /dude prompt/);
+  assert.equal(sp.truncated, false);
+  assert.equal(p.turns, 1, "system prompt is not a user turn");
+});

@@ -29,10 +29,13 @@ test("normalizeInput: trigger text roundtrips; non-string trigger is rejected", 
   assert.throws(() => normalizeInput({ source: "api", trigger: 7 }), /trigger must be a string/);
 });
 
-test("enqueue + peekNext carry trigger text", () => {
+test("enqueue + peekNext carry trigger text and discord author", () => {
   const db = tmpDb();
   enqueue(db, { source: "file-watch", context: "x", trigger: "dude2-tasks edit" });
   assert.equal(peekNext(db).trigger, "dude2-tasks edit");
+  claimNext(db);
+  enqueue(db, { source: "discord", context: "hi", author: "john#1" });
+  assert.equal(peekNext(db).author, "john#1");
 });
 
 test("openQueue migrates a pre-trigger database in place", () => {
@@ -44,6 +47,7 @@ test("openQueue migrates a pre-trigger database in place", () => {
   const db = openQueue(file);
   const cols = db.prepare("PRAGMA table_info(queue)").all().map((c) => c.name);
   assert.ok(cols.includes("trigger_text"));
+  assert.ok(cols.includes("author"));
 });
 
 test("normalizeInput throws on invalid source/type", () => {

@@ -226,6 +226,8 @@ export function itemTitle(item) {
       return `tool · ${item.toolName ?? "unknown"}`;
     case "toolResult":
       return `tool result · ${item.toolName ?? "unknown"}`;
+    case "systemPrompt":
+      return item.hash ? `pi system prompt · ${item.hash}` : "pi system prompt";
     default:
       return item.kind ?? "item";
   }

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS queue (
   run_id TEXT,
   dedupe_key TEXT,
   channel_id TEXT,
+  author TEXT,
   trigger_text TEXT,
   args TEXT,
   retry_count INTEGER NOT NULL DEFAULT 0,
@@ -70,6 +71,7 @@ export function normalizeInput(input) {
   if (input.args != null && !(Array.isArray(input.args) && input.args.every((a) => typeof a === "string"))) {
     throw new Error("queue input args must be an array of strings when provided");
   }
+  const author = input.author == null ? null : String(input.author).trim() || null;
   return {
     source: input.source,
     type,
@@ -77,6 +79,7 @@ export function normalizeInput(input) {
     runId: input.runId ?? null,
     dedupeKey: input.dedupeKey ?? null,
     channelId: input.channelId ?? null,
+    author,
     parentRunId: input.parentRunId ?? null,
     trigger: trigger ? trigger.trim() || null : null,
     args: Array.isArray(input.args) ? input.args : [],
@@ -102,6 +105,9 @@ export function openQueue(dbPath) {
   if (!cols.includes("parent_run_id")) {
     db.exec("ALTER TABLE queue ADD COLUMN parent_run_id TEXT");
   }
+  if (!cols.includes("author")) {
+    db.exec("ALTER TABLE queue ADD COLUMN author TEXT");
+  }
   return db;
 }
 
@@ -118,7 +124,7 @@ export function enqueue(db, input) {
     if (existing) return { id: existing.id, deduped: true };
   }
   const stmt = db.prepare(
-    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, trigger_text, args, parent_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, author, trigger_text, args, parent_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const res = stmt.run(
     e.source,
@@ -127,6 +133,7 @@ export function enqueue(db, input) {
     e.runId,
     e.dedupeKey,
     e.channelId,
+    e.author,
     e.trigger,
     JSON.stringify(e.args),
     e.parentRunId,
@@ -194,6 +201,7 @@ function shape(row) {
     runId: row.run_id,
     dedupeKey: row.dedupe_key,
     channelId: row.channel_id,
+    author: row.author ?? null,
     trigger: row.trigger_text,
     parentRunId: row.parent_run_id ?? null,
     args: JSON.parse(row.args ?? "[]"),
