@@ -1,135 +1,178 @@
 /**
- * tests for the agent prompt builder (src/agent-prompt.js)
+ * tests for the trigger-descriptor prompt builder (src/agent-prompt.js)
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAgentPrompt } from "./src/agent-prompt.js";
+import {
+  buildAgentPrompt,
+  buildTriggerDescriptor,
+  triggerKind,
+  triggerFromEnv,
+} from "./src/agent-prompt.js";
 
 const PATHS = {
-  tasksFile: "/vault/ai-tasks.md",
+  tasksFile: "/vault/dude2-tasks.md",
   tasksDir: "/vault/tasks",
   agentLogFile: "/vault/agent-log.md",
-  workingDir: "/home/dude-workspace",
-  piSessionDir: "/home/.config/dude/sessions",
+  workingDir: "/home/dude2-workspace",
+  piSessionDir: "/home/.config/dude2/sessions",
 };
-const NOW = new Date("2026-09-06T13:00:00Z");
+const NOW = new Date("2026-12-10T13:00:00Z");
 
-const fullFor = (opts = {}) =>
+const promptFor = (opts = {}) =>
   buildAgentPrompt({ paths: PATHS, now: NOW, ...opts });
 
-test("full prompt contains task-processing instructions and no purpose section by default", () => {
-  const p = fullFor();
+test("triggerKind classifies every dude2 entry shape", () => {
+  assert.equal(triggerKind({ source: "file-watch", trigger: "dude2-tasks edit" }), "task-watch");
+  assert.equal(triggerKind({ source: "file-watch", trigger: "ai-projects edit", type: "purpose", context: "purpose: eng-orchestrator" }), "project-watch");
+  assert.equal(triggerKind({ source: "file-watch", trigger: "other edit" }), "file-watch");
+  assert.equal(triggerKind({ type: "purpose", context: "purpose: meal-planner" }), "purpose");
+  assert.equal(triggerKind({ source: "discord" }), "discord");
+  assert.equal(triggerKind({ source: "discord", type: "callback" }), "callback");
+  assert.equal(triggerKind({ source: "file-drop", args: ["--resume-interrupted"] }), "resume");
+  assert.equal(triggerKind({ source: "file-drop", parentRunId: "run-parent" }), "spawn");
+  assert.equal(triggerKind({ source: "schedule" }), "schedule");
+  assert.equal(triggerKind({ source: "api", parentRunId: "run-parent" }), "spawn");
+  assert.equal(triggerKind({ source: "api" }), "api");
+  assert.equal(triggerKind({}), "default");
+});
+
+test("buildTriggerDescriptor carries only the small routing fields", () => {
+  const desc = buildTriggerDescriptor({
+    source: "discord",
+    trigger: "discord message",
+    author: "john#1",
+    parentRunId: "run-p",
+    channelId: "chan-1",
+    context: "huge checklist that should not move through env",
+  });
+  assert.deepEqual(desc, {
+    kind: "discord",
+    source: "discord",
+    text: "discord message",
+    author: "john#1",
+    parentRunId: "run-p",
+    channelId: "chan-1",
+    quietMinutes: null,
+  });
+  assert.ok(!JSON.stringify(desc).includes("huge checklist"));
+});
+
+test("triggerFromEnv parses valid json and ignores garbage", () => {
+  assert.deepEqual(triggerFromEnv({ DUDE2_TRIGGER: '{"kind":"discord"}' }), { kind: "discord" });
+  assert.equal(triggerFromEnv({ DUDE2_TRIGGER: "not json" }), null);
+  assert.equal(triggerFromEnv({}), null);
+});
+
+test("task-watch keeps the full task workflow and index/doc/ops-log split", () => {
+  const p = promptFor({ trigger: { kind: "task-watch" } });
   assert.ok(p.includes(`implement the tasks/goals laid out for you in ${PATHS.tasksFile}`));
   assert.ok(p.includes(`mark it as done in the task index (${PATHS.tasksFile})`));
   assert.ok(p.includes(`previous session logs can be found in ${PATHS.piSessionDir}`));
-  assert.ok(p.includes("Current working directory: /home/dude-workspace"));
-  assert.ok(!p.includes("## purpose:"));
+  assert.ok(p.includes("Current working directory: /home/dude2-workspace"));
   assert.ok(p.includes(NOW.toLocaleString("en-US")));
-});
-
-test("full prompt encodes the task-index/task-doc/ops-log split", () => {
-  const p = fullFor();
-  // index stays tiny, no logs/history in it
   assert.ok(p.includes("must stay tiny"));
   assert.ok(p.includes("never append logs, history or background to it"));
-  // task docs carry instructions, design log and feedback
   assert.ok(p.includes("leave a note to myself and your future self runs in the task doc"));
-  assert.ok(p.includes("log the actions you take and general design there as well"));
-  // standard task-doc template is baked in
-  assert.ok(p.includes("## objective / origin"));
-  assert.ok(p.includes("## current state / summary"));
-  assert.ok(p.includes("## feedback (john)"));
-  assert.ok(p.includes("## log / history"));
   assert.ok(p.includes("refresh the summary line and append new work to log / history"));
   assert.ok(p.includes("never restructure away from these headings"));
-  // non-task ops logging has a home outside the task file
-  assert.ok(p.includes(`non-task ops logging). this is not a style preference`));
-  // paths block exposes all three locations
-  assert.ok(p.includes(`- Task index: ${PATHS.tasksFile}`));
-  assert.ok(p.includes(`- Task docs dir: ${PATHS.tasksDir}`));
-  assert.ok(p.includes(`- Ops log (capped): ${PATHS.agentLogFile}`));
+  assert.ok(p.includes("- Task index: /vault/dude2-tasks.md"));
+  assert.ok(p.includes("- Task docs dir: /vault/tasks"));
+  assert.ok(p.includes("- Ops log (capped): /vault/agent-log.md"));
+  assert.ok(p.includes("Create a feature branch to work on"));
+  assert.ok(!p.includes("## purpose:"));
 });
 
-test("purpose without trimBasePrompt keeps the full prompt and appends the purpose block", () => {
+test("task-watch context is labelled as task-index context, not generic wait-runner", () => {
+  const p = promptFor({
+    trigger: { kind: "task-watch", text: "dude2-tasks edit" },
+    context: "the task file changed\n- [ ] thing",
+  });
+  assert.ok(p.includes("## task index context (why you were invoked now)"));
+  assert.ok(p.includes("trigger: dude2-tasks edit"));
+  assert.ok(p.includes("- [ ] thing"));
+  assert.ok(!p.includes("wait-runner context"));
+});
+
+test("default prompt is lean: no task triage or logging boilerplate", () => {
+  const p = promptFor();
+  assert.ok(p.includes('You are a self-improving AI agent named "dude"'));
+  assert.ok(p.includes("create a feature branch".replace("create", "Create")));
+  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
+  assert.ok(!p.includes("mark it as done in the task index"));
+  assert.ok(!p.includes("## objective / origin"));
+  assert.ok(p.includes("- Task index: /vault/dude2-tasks.md"));
+});
+
+test("purpose runs get the purpose template and never the task workflow", () => {
   const purpose = { name: "demo", prompt: "do the demo thing" };
-  const p = fullFor({ purpose });
-  assert.ok(p.includes("implement the tasks/goals laid out for you"));
+  const p = promptFor({ purpose });
   assert.ok(p.includes("## purpose: demo"));
   assert.ok(p.includes("do the demo thing"));
+  assert.ok(p.includes("do NOT process the task file (/vault/dude2-tasks.md)"));
+  assert.ok(p.includes("append a short note to the task file"));
+  assert.ok(p.includes("use lowercase writing and a semi-informal tone."));
+  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
+  assert.ok(!p.includes("mark it as done in the task file"));
+  assert.ok(!p.includes("previous session logs can be found in"));
+  assert.ok(!p.includes("## objective / origin"));
 });
 
-test("wait-runner context is appended when given", () => {
-  const p = fullFor({ context: "file changed at 13:00" });
-  assert.ok(p.includes("## wait-runner context (why you were invoked now)"));
-  assert.ok(p.includes("file changed at 13:00"));
+test("project-watch is a purpose run with project-index context label", () => {
+  const p = promptFor({
+    trigger: { kind: "project-watch", text: "ai-projects edit" },
+    purpose: { name: "eng-orchestrator", prompt: "advance ready projects" },
+    context: "- [ ] project one",
+  });
+  assert.ok(p.includes("## purpose: eng-orchestrator"));
+  assert.ok(p.includes("## project index context"));
+  assert.ok(p.includes("advance ready projects"));
+  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
 });
 
-test("discord one-off message is appended when given", () => {
-  const p = fullFor({ message: { content: "hello dude" } });
-  assert.ok(p.includes("you're being invoked as a one-off through discord"));
+test("discord one-off carries author + message and skips task triage", () => {
+  const p = promptFor({
+    trigger: { kind: "discord", author: "wife#1234" },
+    context: "hey dude",
+  });
+  assert.ok(p.includes('discord by "wife#1234"'));
+  assert.ok(p.includes("hey dude"));
+  assert.ok(p.includes("this is a discord one-off"));
+  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
+  assert.ok(!p.includes("## objective / origin"));
+});
+
+test("legacy message argument still renders a discord prompt", () => {
+  const p = promptFor({ message: { content: "hello dude", author: { tag: "john#1" } } });
+  assert.ok(p.includes('discord by "john#1"'));
   assert.ok(p.includes("hello dude"));
 });
 
-test("trimBasePrompt: purpose run drops task-processing boilerplate entirely", () => {
-  const purpose = {
-    name: "demo",
-    prompt: "do the demo thing",
-    trimBasePrompt: true,
-  };
-  const p = fullFor({ purpose });
-  // purpose + context still there
-  assert.ok(p.includes("## purpose: demo"));
-  assert.ok(p.includes("do the demo thing"));
-  // task triage / logging instructions gone
-  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
-  assert.ok(!p.includes("mark it as done in the task file"));
-  assert.ok(!p.includes("open a PR using gh cli"));
-  assert.ok(!p.includes("previous session logs can be found in"));
-  assert.ok(!p.includes("- Task File:"));
-  // identity + environment + tone still there
-  assert.ok(p.includes('You are dude, a coding agent'));
-  assert.ok(p.includes(`your workspace is in (${PATHS.workingDir})`));
-  assert.ok(p.includes("onepassword service account"));
-  assert.ok(p.includes("use lowercase writing and a semi-informal tone."));
+test("callback resumes an existing session without restarting the task", () => {
+  const p = promptFor({
+    trigger: { kind: "callback", author: "john#1" },
+    context: "run: run-1\n1",
+  });
+  assert.ok(p.includes("follow-up in an existing dude session"));
+  assert.ok(p.includes("run: run-1"));
+  assert.ok(p.includes('discord by "john#1"'));
 });
 
-test("trimBasePrompt: run is told not to log to the task file but keeps an escalation path", () => {
-  const purpose = { name: "demo", prompt: "do the demo thing", trimBasePrompt: true };
-  const p = fullFor({ purpose });
-  assert.ok(p.includes(`do NOT process the task file (${PATHS.tasksFile})`));
-  assert.ok(p.includes("no log entries, no task marking"));
-  // escalation exception documented
-  assert.ok(p.includes("append a short note to the task file"));
+test("resume prompt asks to inspect what already landed", () => {
+  const p = promptFor({ trigger: { kind: "resume" }, context: "killed run" });
+  assert.ok(p.includes("resuming a session that was interrupted"));
+  assert.ok(p.includes("git status/log"));
+  assert.ok(p.includes("## resume context"));
 });
 
-test("trimBasePrompt: wait-runner context still lands in the trimmed prompt", () => {
-  const purpose = { name: "demo", prompt: "do the demo thing", trimBasePrompt: true };
-  const p = fullFor({ purpose, context: "fired because x" });
-  assert.ok(p.includes("## wait-runner context (why you were invoked now)"));
-  assert.ok(p.includes("fired because x"));
+test("spawn prompt names the parent run", () => {
+  const p = promptFor({ trigger: { kind: "spawn", parentRunId: "run-parent" }, context: "do x" });
+  assert.ok(p.includes("spawned by another dude run (parent: run-parent)"));
+  assert.ok(p.includes("## spawn context"));
 });
 
-test("discord message: author tag is included so the agent knows who tagged it", () => {
-  const msg = { content: "hey dude", author: { tag: "wife#1234", username: "wife" } };
-  const full = fullFor({ message: msg });
-  const trimmed = fullFor({ message: msg, purpose: { name: "demo", prompt: "p", trimBasePrompt: true } });
-  for (const p of [full, trimmed]) {
-    assert.ok(p.includes('discord by "wife#1234"'));
-    assert.ok(p.includes("hey dude"));
-  }
-});
-
-test("discord message: no author falls back to the old unattributed phrasing", () => {
-  const p = fullFor({ message: { content: "hi" } });
-  assert.ok(p.includes("invoked as a one-off through discord, user message is"));
-  assert.ok(p.includes("hi"));
-  assert.ok(!p.includes("discord by"));
-});
-
-test("discord message: null message renders nothing", () => {
-  const p = fullFor();
-  // the boilerplate prompt legitimately mentions discord (2000-char cap note);
-  // what must never appear is a rendered one-off message block
-  assert.ok(!p.includes("invoked as a one-off through discord"));
-  assert.ok(!p.includes("user message is"));
+test("schedule + file-watch + api templates keep their context labels", () => {
+  assert.ok(promptFor({ trigger: { kind: "schedule" }, context: "run report" }).includes("## scheduled work"));
+  assert.ok(promptFor({ trigger: { kind: "file-watch" }, context: "changed" }).includes("## file-watch context"));
+  assert.ok(promptFor({ trigger: { kind: "api" }, context: "do thing" }).includes("## api context"));
 });

@@ -165,3 +165,8 @@ test("progress: percent, label, and resume index clamp to current items", () => 
   assert.equal(resumeIndex(items, { index: -4 }), 0);
   assert.equal(resumeIndex([], { index: 2 }), 0);
 });
+
+test("itemTitle labels the persisted system prompt", () => {
+  assert.equal(itemTitle({ kind: "systemPrompt", hash: "abc123" }), "pi system prompt · abc123");
+  assert.equal(itemTitle({ kind: "systemPrompt" }), "pi system prompt");
+});

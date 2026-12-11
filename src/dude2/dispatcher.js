@@ -154,7 +154,7 @@ export function recoverInterrupted({ config, db, log }) {
  * gateway + e2e. discord replies in a run's thread map back to that
  * runId (us2.1); everything else is a fresh prompt.
  */
-export function ingestDiscordMessage(db, { channelId, content, messageId, threadToRun = {} }) {
+export function ingestDiscordMessage(db, { channelId, content, messageId, author = null, threadToRun = {} }) {
   const existingRun = threadToRun[channelId] ?? null;
   const entry = {
     source: "discord",
@@ -162,6 +162,7 @@ export function ingestDiscordMessage(db, { channelId, content, messageId, thread
     context: existingRun ? `run: ${existingRun}\n${content}` : content,
     runId: existingRun,
     channelId,
+    author,
     dedupeKey: dedupeKeyFor("discord", messageId),
   };
   return enqueue(db, entry);
@@ -184,6 +185,7 @@ export function ingestFileDrop(db, filePath) {
     source: "file-drop",
     type: raw.purpose ? "purpose" : "prompt",
     channelId: raw.channelId ?? null,
+    author: raw.author ?? null,
     trigger: raw.trigger ?? "called by another agent",
     parentRunId: raw.parentRunId ?? null,
     context: raw.purpose && !/^purpose:\s*\S+/m.test(raw.context ?? "")

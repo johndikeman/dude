@@ -26,7 +26,6 @@ test("loadPurpose loads the meal-planner purpose", async () => {
   assert.ok(p.prompt.length > 50);
   assert.ok(p.prompt.includes("meal-planner skill"));
   assert.deepEqual(p.skillPaths, ["meal-planner"]);
-  assert.equal(p.trimBasePrompt, true);
   // the skill file it references must exist in the packaged skills dir
   assert.ok(
     fs.existsSync(".pi/skills/meal-planner/SKILL.md"),

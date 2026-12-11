@@ -27,6 +27,4 @@ follow the standing orders in the meal-planner skill:
 if anything is genuinely ambiguous, default to sensible behavior and note the
 assumption in the discord post — john can correct via reply.`,
   skillPaths: ["meal-planner"],
-  // skip the full ai-tasks base prompt (see prediction-markets.js rationale)
-  trimBasePrompt: true,
 };

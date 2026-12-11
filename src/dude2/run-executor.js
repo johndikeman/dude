@@ -16,6 +16,7 @@
 
 import fs from "fs";
 import path from "path";
+import { buildTriggerDescriptor } from "../agent-prompt.js";
 
 /**
  * build (cmd, env, opts) for spawning one run.
@@ -28,6 +29,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   const purpose = entry.type === "purpose" ? purposeFromEntry(entry) : null;
   const runSessionDir = path.join(cfg.sessionDir, entry.runId);
   const trigger = describeTrigger(entry);
+  const triggerDescriptor = buildTriggerDescriptor(entry);
 
   const args = ["--once"];
   if (purpose) args.push("--purpose", purpose);
@@ -56,6 +58,9 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     // triggered runs (the final reply is forwarded to the thread instead).
     DUDE2_TRIGGER_SOURCE: entry.source,
     DUDE2_TRIGGER_TEXT: trigger.text,
+    // structured "how was i invoked" descriptor consumed by agent-prompt.js.
+    // context (potentially huge) still travels separately via --context.
+    DUDE2_TRIGGER: JSON.stringify(triggerDescriptor),
     DUDE2_NOTIFY: trigger.silent ? "off" : "on",
     DUDE2_DISCORD_CHANNEL_ID: entry.channelId || "",
     DUDE2_CONFIG_DIR: cfg.configDir,

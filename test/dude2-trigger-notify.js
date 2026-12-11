@@ -88,3 +88,23 @@ test("file watcher specs name their concrete cause", () => {
   assert.equal(specs["dude2-tasks"].entry("- [ ] x").trigger, "dude2-tasks edit");
   assert.equal(specs["ai-projects"].entry("- [ ] x").trigger, "ai-projects edit");
 });
+
+test("buildRunInvocation passes a compact structured trigger descriptor", () => {
+  const discord = buildRunInvocation(cfg, entry({
+    source: "discord",
+    type: "callback",
+    author: "john#1",
+    channelId: "chan-1",
+    parentRunId: "run-parent",
+    context: "run: run-parent\nhello",
+  }));
+  const desc = JSON.parse(discord.env.DUDE2_TRIGGER);
+  assert.equal(desc.kind, "callback");
+  assert.equal(desc.author, "john#1");
+  assert.equal(desc.channelId, "chan-1");
+  assert.equal(desc.parentRunId, "run-parent");
+  assert.ok(!JSON.stringify(desc).includes("hello"), "context stays out of the descriptor env");
+
+  const tasks = buildRunInvocation(cfg, entry({ source: "file-watch", trigger: "dude2-tasks edit" }));
+  assert.equal(JSON.parse(tasks.env.DUDE2_TRIGGER).kind, "task-watch");
+});

@@ -60,7 +60,8 @@ import {
   isStallProgressEvent,
 } from "./stall-watchdog.js";
 import { isAutoRetryFailure, retryErrorText } from "./auto-retry.js";
-import { buildAgentPrompt } from "./agent-prompt.js";
+import { buildAgentPrompt, triggerFromEnv } from "./agent-prompt.js";
+import { persistSystemPrompt } from "./system-prompt-record.js";
 import {
   writeBreadcrumb,
   readBreadcrumb,
@@ -644,11 +645,12 @@ async function runCycle(message = null, sessionFileToResume = null) {
       );
     }
     log(
-      `runCycle: loaded purpose "${purposeName}" (${purpose.skillPaths.length} extra skills)${context ? " with wait-runner context" : ""}`,
+      `runCycle: loaded purpose "${purposeName}" (${purpose.skillPaths.length} extra skills)${context ? " with trigger context" : ""}`,
     );
   }
 
-  const prompt = buildAgentPrompt({ paths, purpose, context, message });
+  const trigger = triggerFromEnv(process.env);
+  const prompt = buildAgentPrompt({ paths, trigger, purpose, context, message });
 
   let lastAssistantMessage = "";
 
@@ -748,6 +750,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
   });
   activeSession = session;
   activePurpose = purposeName;
+  persistSystemPrompt({ session, sessionManager, log });
   // re-arm the runtime cap now that the session exists, so the soft cap
   // can abort it (the pre-session cap could only hard-kill).
   if (stopRuntimeCap) stopRuntimeCap();
