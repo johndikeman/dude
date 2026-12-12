@@ -155,6 +155,7 @@ test("callback resumes an existing session without restarting the task", () => {
   });
   assert.ok(p.includes("follow-up in an existing dude session"));
   assert.ok(p.includes("run: run-1"));
+  assert.ok(p.includes(`this session's pi session files are in ${PATHS.piSessionDir}`));
   assert.ok(p.includes('discord by "john#1"'));
 });
 

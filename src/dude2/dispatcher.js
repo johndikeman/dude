@@ -154,12 +154,28 @@ export function recoverInterrupted({ config, db, log }) {
  * gateway + e2e. discord replies in a run's thread map back to that
  * runId (us2.1); everything else is a fresh prompt.
  */
-export function ingestDiscordMessage(db, { channelId, content, messageId, author = null, threadToRun = {} }) {
+export function ingestDiscordMessage(db, {
+  channelId,
+  content,
+  messageId,
+  author = null,
+  threadToRun = {},
+  threadContent = null,
+}) {
   const existingRun = threadToRun[channelId] ?? null;
+  const context = [];
+  if (existingRun) context.push(`run: ${existingRun}`);
+  if (content) context.push(content);
+  // a reply in an active thread should carry the conversation that led to
+  // it, not just the latest line. the gateway fetches this before the new
+  // message, so the current content is not duplicated.
+  if (threadContent) {
+    context.push("", "## discord thread content (oldest first)", threadContent);
+  }
   const entry = {
     source: "discord",
     type: existingRun ? "callback" : "prompt",
-    context: existingRun ? `run: ${existingRun}\n${content}` : content,
+    context: context.join("\n") || null,
     runId: existingRun,
     channelId,
     author,

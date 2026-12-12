@@ -9,7 +9,7 @@ import { loadConfig } from "../src/dude2/config.js";
 import { openQueue, peekNext, enqueue } from "../src/dude2/queue.js";
 import { skillsForContext } from "../src/purposes/eng-orchestrator.js";
 import { loadPurpose } from "../src/purpose.js";
-import { messageToRunInfo, shouldIngest, threadName } from "../src/dude2/discord-gateway.js";
+import { fetchThreadContent, messageToRunInfo, shouldIngest, threadName } from "../src/dude2/discord-gateway.js";
 import { ingestFileDrop, createDispatcher } from "../src/dude2/dispatcher.js";
 
 function sandbox(t) {
@@ -157,6 +157,44 @@ test("discord prompt gets its own thread; existing thread accepts untagged follo
   assert.equal(threadName(message.content), "dude: refresh dude2");
   assert.equal(await shouldIngest("bot", { author: {}, guild: {}, channel: { isThread: () => true } }, { trackedThread: true }), true);
   assert.equal(await shouldIngest("bot", { author: {}, guild: {}, mentions: { has: () => false } }), false);
+});
+
+test("thread replies ingest the prior thread transcript, not the current message twice", async () => {
+  const fetches = [];
+  const messages = new Map([
+    ["m2", { id: "m2", content: "second", createdTimestamp: 2, author: { username: "dude" } }],
+    ["m1", { id: "m1", content: "first", createdTimestamp: 1, author: { tag: "john#1" } }],
+  ]);
+  const message = {
+    id: "m3",
+    content: "third",
+    author: { tag: "john#1" },
+    channel: {
+      id: "thread-1",
+      isThread: () => true,
+      messages: {
+        fetch: async (opts) => {
+          fetches.push(opts);
+          return messages;
+        },
+      },
+    },
+  };
+  const info = await messageToRunInfo(message, { includeThreadContent: true });
+  assert.deepEqual(fetches, [{ limit: 50, before: "m3" }]);
+  assert.equal(info.content, "third");
+  assert.equal(info.threadContent, "john#1: first\ndude: second");
+  assert.ok(!info.threadContent.includes("third"), "current message is not duplicated");
+});
+
+test("thread transcript fetch is best-effort", async () => {
+  const message = {
+    id: "m1",
+    content: "hi",
+    channel: { isThread: () => true, messages: { fetch: async () => { throw new Error("rate limited"); } } },
+  };
+  assert.equal(await fetchThreadContent(message), null);
+  assert.equal(await fetchThreadContent({ channel: { isThread: () => false } }), null);
 });
 
 test("non-discord runs keep typing active in the configured fallback channel", (t) => {

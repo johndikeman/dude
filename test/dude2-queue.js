@@ -8,6 +8,7 @@ import os from "os";
 import path from "path";
 import { DatabaseSync } from "node:sqlite";
 import { openQueue, normalizeInput, enqueue, peekNext, claimNext, complete, fail, requeue, dedupeKeyFor } from "./../src/dude2/queue.js";
+import { ingestDiscordMessage } from "./../src/dude2/dispatcher.js";
 
 function tmpDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-q-"));
@@ -99,4 +100,23 @@ test("complete/fail/requeue lifecycle", () => {
 test("dedupeKeyFor is deterministic and source-scoped", () => {
   assert.equal(dedupeKeyFor("discord", "m1"), dedupeKeyFor("discord", "m1"));
   assert.notEqual(dedupeKeyFor("discord", "m1"), dedupeKeyFor("wait-runner", "m1"));
+});
+
+test("thread callback context carries the run id, latest message, and thread history", () => {
+  const db = tmpDb();
+  ingestDiscordMessage(db, {
+    channelId: "thread-1",
+    content: "yes, do that",
+    messageId: "m2",
+    author: "john#1",
+    threadToRun: { "thread-1": "run-1" },
+    threadContent: "john: start the thing\ndude: working on it",
+  });
+  const entry = peekNext(db);
+  assert.equal(entry.type, "callback");
+  assert.equal(entry.runId, "run-1");
+  assert.match(entry.context, /run: run-1\nyes, do that/);
+  assert.match(entry.context, /## discord thread content \(oldest first\)/);
+  assert.match(entry.context, /john: start the thing/);
+  assert.match(entry.context, /dude: working on it/);
 });
