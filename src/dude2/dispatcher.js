@@ -37,6 +37,8 @@ import {
   latestRunForChannel,
   attachRun,
   attachChannel,
+  findResumeForSession,
+  refreshResumeEntry,
 } from "./queue.js";
 import {
   registerRun,
@@ -47,6 +49,7 @@ import {
   newRunId,
   setRunPid,
   setRunNote,
+  listRunning,
 } from "./registry.js";
 import {
   readBreadcrumb,
@@ -121,18 +124,43 @@ export function recoverInterrupted({ config, db, log }) {
       const args = ["--resume-interrupted"];
       if (bc.sessionFile) args.push("--resume-session", bc.sessionFile);
       if (bc.ts) args.push("--resume-ts", bc.ts);
-      enqueue(db, {
-        source: "file-drop",
-        type: "prompt",
-        context: buildResumePrompt(bc),
-        args,
-        trigger: "resume after interrupted run",
-        // per-session key: a new interruption must not be deduped against
-        // an older pending resume for a different session.
-        dedupeKey: `resume-interrupted:${bc.sessionFile || bc.ts}`,
-      });
+      const context = buildResumePrompt(bc);
+
+      // A deploy can restart the service twice a few seconds apart. the
+      // first restart recovers the original run, starts a resume, and the
+      // second restart kills that resume too (writing another breadcrumb for
+      // the SAME session). reusing the in-flight resume entry avoids a
+      // duplicate queue entry, duplicate SIGTERM recovery, and a fresh
+      // discord thread; the entry keeps the thread it already owns.
+      const existing = findResumeForSession(db, bc.sessionFile);
+      if (existing) {
+        const stillRunning = existing.status === "running" &&
+          listRunning(config.agentsStateFile).some((r) => r.runId === existing.runId);
+        if (stillRunning) {
+          log("dispatcher", `interrupted-run recovery: resume #${existing.id} already running for ${bc.sessionFile}; not enqueuing another`);
+        } else {
+          refreshResumeEntry(db, existing.id, {
+            context,
+            args,
+            channelId: bc.channelId || null,
+          });
+          log("dispatcher", `interrupted-run recovery: reusing resume #${existing.id} for session killed ${bc.ts}`);
+        }
+      } else {
+        enqueue(db, {
+          source: "file-drop",
+          type: "prompt",
+          context,
+          args,
+          channelId: bc.channelId || null,
+          trigger: "resume after interrupted run",
+          // per-session key: a new interruption must not be deduped against
+          // an older pending resume for a different session.
+          dedupeKey: `resume-interrupted:${bc.sessionFile || bc.ts}`,
+        });
+        log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
+      }
       clearBreadcrumb({ configDir: config.configDir });
-      log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
     } catch (e) {
       log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${e?.message || e}`);
     }

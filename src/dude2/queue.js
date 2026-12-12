@@ -230,6 +230,37 @@ export function latestRunForChannel(db, channelId) {
   return row ? row.run_id : null;
 }
 
+/**
+ * find an in-flight resume entry for a session. an interrupted run can be
+ * SIGTERM'd more than once during a multi-phase service restart: the first
+ * recovery enqueues (and maybe starts) a resume, then the next restart kills
+ * that resume too. instead of enqueuing a second resume (and a second discord
+ * thread), recovery reuses this entry, keeping its channel/thread.
+ */
+export function findResumeForSession(db, sessionFile) {
+  if (!sessionFile) return null;
+  const rows = db
+    .prepare(
+      "SELECT * FROM queue WHERE trigger_text = ? AND status IN ('pending', 'running') ORDER BY id DESC",
+    )
+    .all("resume after interrupted run");
+  for (const row of rows) {
+    const entry = shape(row);
+    const i = entry.args.indexOf("--resume-session");
+    if (i !== -1 && entry.args[i + 1] === sessionFile) return entry;
+  }
+  return null;
+}
+
+/** reset an existing resume entry so the dispatcher retries it in place.
+ * keeps the queue id (and its channel/thread) but refreshes the prompt/args
+ * for the newest interruption. */
+export function refreshResumeEntry(db, id, { context, args, channelId = null }) {
+  db.prepare(
+    "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = NULL, retry_count = 0 WHERE id = ?",
+  ).run(context ?? null, JSON.stringify(args ?? []), channelId, id);
+}
+
 /** persist the spawned runId onto its queue row (survives restarts). */
 export function attachRun(db, queueId, runId) {
   db.prepare("UPDATE queue SET run_id = ? WHERE id = ?").run(runId, queueId);
