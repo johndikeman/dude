@@ -256,6 +256,8 @@ function handleInterruptSignal(sig) {
         reason: sig,
         sessionFile: activeSession.sessionFile ?? null,
         purpose: activePurpose,
+        channelId: process.env.DUDE2_DISCORD_CHANNEL_ID || null,
+        runId: process.env.DUDE2_RUN_ID || null,
       });
       try {
         appendSessionMarker(activeSession, "interrupted", {

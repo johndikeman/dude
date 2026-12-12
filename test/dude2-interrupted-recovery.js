@@ -21,7 +21,7 @@ import {
   listRunning,
 } from "./../src/dude2/registry.js";
 import { recoverInterrupted } from "./../src/dude2/dispatcher.js";
-import { openQueue, enqueue, peekNext, claimNext } from "./../src/dude2/queue.js";
+import { openQueue, enqueue, peekNext, claimNext, attachRun } from "./../src/dude2/queue.js";
 import { writeBreadcrumb, RESUME_ONESHOT_NAME, resolveResumeTarget } from "./../src/interrupted.js";
 
 function tmpState() {
@@ -155,6 +155,62 @@ test("resolveResumeTarget: returns null when the named file is gone", () => {
     breadcrumb: null,
     exists: () => false,
   }), null);
+});
+
+test("recoverInterrupted: a second restart reuses the running resume + its thread", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec5-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  const db = openQueue(tmpDb());
+  const sessionFile = "/tmp/sess/interrupted.jsonl";
+  const channelId = "original-thread";
+
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile, channelId, configDir: dir });
+  recoverInterrupted({ config, db, log: () => {} });
+  const first = peekNext(db);
+  assert.equal(first.channelId, channelId, "resume reuses the interrupted run's thread");
+
+  // simulate the first resume starting, then being killed by the second
+  // service restart (same session writes another breadcrumb)
+  claimNext(db);
+  attachRun(db, first.id, "run-resume-1");
+  registerRun(config.agentsStateFile, { runId: "run-resume-1", pid: null });
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile, channelId, configDir: dir });
+
+  recoverInterrupted({ config, db, log: () => {} });
+
+  const rows = db.prepare("SELECT * FROM queue WHERE trigger_text = ?").all("resume after interrupted run");
+  assert.equal(rows.length, 1, "no duplicate resume entry");
+  const again = peekNext(db);
+  assert.equal(again.id, first.id, "the same queue entry is retried");
+  assert.equal(again.channelId, channelId, "its thread is preserved");
+  assert.equal(again.status, "pending");
+});
+
+test("recoverInterrupted: an already-live resume is left alone", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec6-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  const db = openQueue(tmpDb());
+  const sessionFile = "/tmp/sess/live.jsonl";
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile, configDir: dir });
+  recoverInterrupted({ config, db, log: () => {} });
+  const first = peekNext(db);
+  claimNext(db);
+  attachRun(db, first.id, "run-resume-live");
+  registerRun(config.agentsStateFile, { runId: "run-resume-live", pid: process.pid });
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile, configDir: dir });
+
+  recoverInterrupted({ config, db, log: () => {} });
+
+  assert.equal(peekNext(db), null, "live resume is not requeued");
+  const rows = db.prepare("SELECT * FROM queue WHERE trigger_text = ?").all("resume after interrupted run");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "running");
 });
 
 test("recoverInterrupted: repeated startup with the same breadcrumb dedupes the resume", () => {

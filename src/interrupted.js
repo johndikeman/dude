@@ -62,8 +62,10 @@ export function appendSessionMarker(session, customType, data) {
   throw lastErr || new Error(`no custom-entry append API on pi session (tried appendEntry/appendCustomEntry/sessionManager)`);
 }
 
-/** write the interrupted breadcrumb. returns the breadcrumb object. */
-export function writeBreadcrumb({ reason, sessionFile, purpose = null, configDir } = {}) {
+/** write the interrupted breadcrumb. returns the breadcrumb object.
+ * channelId/runId let recovery put the resume back into the same discord
+ * thread instead of spawning a fresh one. */
+export function writeBreadcrumb({ reason, sessionFile, purpose = null, channelId = null, runId = null, configDir } = {}) {
   const file = breadcrumbFile(configDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const bc = {
@@ -71,6 +73,8 @@ export function writeBreadcrumb({ reason, sessionFile, purpose = null, configDir
     reason: String(reason || "unknown"),
     sessionFile: sessionFile || null,
     purpose: purpose || null,
+    channelId: channelId || null,
+    runId: runId || null,
   };
   fs.writeFileSync(file, JSON.stringify(bc, null, 2));
   return bc;
