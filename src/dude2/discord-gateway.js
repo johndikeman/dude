@@ -9,6 +9,10 @@
 
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 
+const THREAD_HISTORY_LIMIT = 50;
+const THREAD_CONTENT_MAX_CHARS = 12_000;
+const THREAD_FETCH_TIMEOUT_MS = 5_000;
+
 /**
  * decide whether a discord message should be ingested into dude2's queue.
  * mirrors dude1's trigger rules (src/index.js): a direct tag of this bot,
@@ -57,7 +61,9 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
       const sourceChannelId = message.channel?.id ?? message.channelId;
       const trackedThread = Boolean(message.channel?.isThread?.() && (await isTrackedThread(sourceChannelId)));
       if (!(await shouldIngest(client.user.id, message, { trackedThread }))) return;
-      const info = await messageToRunInfo(message);
+      const info = await messageToRunInfo(message, {
+        includeThreadContent: Boolean(message.channel?.isThread?.()),
+      });
       messages.push(info);
       await onMessage?.(info);
     } catch {
@@ -114,7 +120,53 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
   };
 }
 
-export async function messageToRunInfo(message) {
+/**
+ * fetch the messages that came before this one in a discord thread and render
+ * them as a compact transcript. best-effort: a missing/failed fetch, an empty
+ * thread, or a slow discord API must never drop the prompt.
+ *
+ * exported for unit testing. `before` keeps the message being ingested out of
+ * the history; the prompt already carries its content separately.
+ */
+export async function fetchThreadContent(message, {
+  limit = THREAD_HISTORY_LIMIT,
+  maxChars = THREAD_CONTENT_MAX_CHARS,
+  timeoutMs = THREAD_FETCH_TIMEOUT_MS,
+} = {}) {
+  const channel = message?.channel;
+  if (!channel?.isThread?.()) return null;
+  if (typeof channel.messages?.fetch !== "function") return null;
+
+  let timer;
+  try {
+    const collection = await Promise.race([
+      channel.messages.fetch({ limit, before: message.id }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      }),
+    ]).catch(() => null);
+    if (!collection) return null;
+
+    const messages = [...collection.values()]
+      .filter((m) => m && (m.content || m.attachments?.size || m.embeds?.length))
+      .sort((a, b) => (a.createdTimestamp ?? 0) - (b.createdTimestamp ?? 0));
+    const lines = messages.map((m) => {
+      const author = m.author?.tag || m.author?.username || m.author?.id || "unknown";
+      const body = String(m.content ?? "").trim()
+        || (m.attachments?.size ? "[attachment]" : "[embed]");
+      return `${author}: ${body}`;
+    });
+    if (!lines.length) return null;
+
+    const content = lines.join("\n");
+    return content.length > maxChars ? `...\n${content.slice(-maxChars)}` : content;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function messageToRunInfo(message, { includeThreadContent = false } = {}) {
   const sourceChannelId = message.channel?.id ?? message.channelId;
   let channelId = sourceChannelId;
   let threadId = message.channel?.isThread?.() ? sourceChannelId : null;
@@ -128,7 +180,16 @@ export async function messageToRunInfo(message) {
     }
   }
   const author = message.author?.tag || message.author?.username || message.author?.id || null;
-  return { channelId, parentChannelId: sourceChannelId, threadId, content: message.content, messageId: message.id, author };
+  const threadContent = includeThreadContent ? await fetchThreadContent(message) : null;
+  return {
+    channelId,
+    parentChannelId: sourceChannelId,
+    threadId,
+    content: message.content,
+    messageId: message.id,
+    author,
+    ...(threadContent ? { threadContent } : {}),
+  };
 }
 
 export function threadName(content = "agent session") {

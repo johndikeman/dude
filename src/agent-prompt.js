@@ -227,6 +227,8 @@ ${environment(paths)}
 
 you're getting a follow-up in an existing dude session. continue from where the session left off; don't restart the original task or re-read the whole task index.
 
+this session's pi session files are in ${paths.piSessionDir}
+
 ${discordBlock(descriptor, context, message)}
 ${tone()}
 
