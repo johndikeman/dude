@@ -1,0 +1,56 @@
+name: weekly npm update
+
+on:
+  schedule:
+    - cron: "23 7 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: npm-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dude2
+          fetch-depth: 0
+      - uses: 1password/load-secrets-action@v2
+        with:
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          GH_TOKEN: "op://dude GHA SA/dudeagent-github-pat/token"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - name: bump lockfile + npmDepsHash
+        run: |
+          npm update
+          npm install --package-lock-only
+          nix run nixpkgs#nix-update -- default --flake --version=skip
+          nix build .#default --no-link
+          npm audit --audit-level=high || true
+      - name: open or refresh PR
+        run: |
+          git config user.name dude
+          git config user.email dude@johnf.art
+          git checkout -B chore/npm-update
+          git add package.json package-lock.json flake.nix
+          git diff --cached --quiet && { echo "nothing to update"; exit 0; }
+          git commit -m "chore: weekly npm update $(date -u +%F)"
+          git push --force origin chore/npm-update
+          gh pr list --state open --head chore/npm-update --json number --jq '.[0].number' | grep -q . ||
+            gh pr create -B dude2 -H chore/npm-update \
+              --title "chore: weekly npm update $(date -u +%F)" \
+              --body "Automated minor/patch npm update with refreshed npmDepsHash. majors stay manual."
