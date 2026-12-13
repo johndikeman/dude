@@ -32,7 +32,10 @@ let pending = null;
  * + typing indicator in the notify channel. no-op when a run is already
  * holding one (returns the same client). resolves null when discord is
  * unavailable (no token / no channel / login timeout / gateway error).
- * @param {{log?: (info: string) => void}} [options]
+ * @param {{
+ *   log?: (info: string) => void,
+ *   clientFactory?: () => import('discord.js').Client,
+ * }} [options]
  * @returns {Promise<{client: import('discord.js').Client} | null>}
  */
 export async function acquireScheduledPresence({ log = () => {}, clientFactory } = {}) {
@@ -44,6 +47,13 @@ export async function acquireScheduledPresence({ log = () => {}, clientFactory }
   return pending;
 }
 
+/**
+ * @param {{
+ *   log?: (info: string) => void,
+ *   clientFactory?: () => import('discord.js').Client,
+ *   loginTimeoutMs?: number,
+ * }} [options]
+ */
 async function acquireScheduledPresenceInner({ log = () => {}, clientFactory, loginTimeoutMs = LOGIN_TIMEOUT_MS } = {}) {
   const token = process.env.DISCORD_TOKEN;
   if (!token) {
@@ -64,7 +74,7 @@ async function acquireScheduledPresenceInner({ log = () => {}, clientFactory, lo
     let stopTyping = () => {};
     try {
       const channel = await client.channels.fetch(channelId);
-      if (channel && typeof channel.sendTyping === "function") {
+      if (channel && "sendTyping" in channel) {
         stopTyping = startTypingLoop(channel, { log });
       } else {
         log("scheduled-presence: notify channel not sendable; no typing indicator");
@@ -99,7 +109,7 @@ export function getScheduledPresenceClient() {
 /**
  * release the scheduled-run presence: clear the presence, stop the typing
  * loop, destroy the client. safe to call when nothing is active.
- * @param {{log?: (info: string) => void}} [options]
+ * @param {{ log?: (info: string) => void }} [options]
  * @returns {Promise<void>}
  */
 export async function releaseScheduledPresence({ log = () => {} } = {}) {

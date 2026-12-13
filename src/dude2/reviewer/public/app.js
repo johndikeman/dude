@@ -31,7 +31,28 @@ import {
   onRatingBadgePop,
 } from "./juice.js";
 
+/**
+ * DOM lookup for the no-build SPA. intentionally loosely typed: this file
+ * has no bundler or generated DOM typings.
+ * @param {string} id
+ * @returns {any}
+ */
 const $ = (id) => document.getElementById(id);
+
+/**
+ * querySelectorAll as a plain array of HTML elements.
+ * @param {ParentNode} root
+ * @param {string} selector
+ * @returns {HTMLElement[]}
+ */
+const $$ = (root, selector) => /** @type {HTMLElement[]} */ ([...root.querySelectorAll(selector)]);
+
+/**
+ * @param {Event} event
+ * @returns {HTMLElement}
+ */
+const eventTarget = (event) => /** @type {HTMLElement} */ (event.target);
+
 const LIST_BATCH_SIZE = 80;
 const CARD_INITIAL_BATCH = 10;
 const CARD_BATCH_SIZE = 24;
@@ -70,6 +91,7 @@ function escapeHtml(s) {
 }
 
 async function api(path, opts = {}) {
+  /** @type {Record<string, string>} */
   const headers = { ...(opts.headers ?? {}) };
   if (opts.body) headers["content-type"] = "application/json";
   if (state.token) headers.authorization = `Bearer ${state.token}`;
@@ -88,12 +110,14 @@ async function api(path, opts = {}) {
   return res.json();
 }
 
+let toastTimer = null;
+
 function toast(text) {
   const el = $("toast");
   el.textContent = text;
   el.classList.remove("hidden");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.add("hidden"), 1800);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add("hidden"), 1800);
 }
 
 function chip(text, cls = "") {
@@ -291,6 +315,7 @@ async function loadList() {
 
   let res;
   try {
+    /** @type {Record<string, string>} */
     const headers = {};
     if (state.token) headers.authorization = `Bearer ${state.token}`;
     res = await fetch("/api/overview/stream", { headers, signal: ac.signal });
@@ -389,6 +414,10 @@ function annotationPill(item) {
   return `<span class="annotation-pill">✓ ${escapeHtml(bits.join(" · "))}</span>`;
 }
 
+/**
+ * @param {number} index
+ * @param {{ behavior?: ScrollBehavior }} [opts]
+ */
 function scrollToCard(index, { behavior = "auto" } = {}) {
   const track = $("card-track");
   const card = track.querySelector(`[data-index="${index}"]`);
@@ -434,12 +463,13 @@ function renderCards({ preservePosition = false, scroll = true } = {}) {
     (entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
-        const idx = Number(e.target.dataset.index);
+        const target = /** @type {HTMLElement} */ (e.target);
+        const idx = Number(target.dataset.index);
         if (idx !== state.activeIndex) state.activeIndex = idx;
         $("card-index").textContent = `${idx + 1} / ${state.items.length}`;
         queueProgress(idx);
         const item = state.items[idx];
-        onCardActive(e.target);
+        onCardActive(target);
         if (item) {
           const cost = Number(item.costUsd) || 0;
           onCostTick($("accumulated-cost"), Number(state.lastCost ?? 0), cost, formatUsd);
@@ -451,7 +481,7 @@ function renderCards({ preservePosition = false, scroll = true } = {}) {
   );
 
   const observeRange = (from, to) => {
-    for (const card of track.querySelectorAll(".card")) {
+    for (const card of $$(track, ".card")) {
       const idx = Number(card.dataset.index);
       if (idx >= from && idx < to) state.observer.observe(card);
     }
@@ -553,12 +583,12 @@ function renderSessionRating() {
       .map((_, i) => `<button class="rate-btn" data-rating="${i + 1}">${i + 1}</button>`)
       .join("") + `<button class="reviewed-btn" data-reviewed="1">mark reviewed</button>`;
   const s = state.current;
-  for (const btn of ctrl.querySelectorAll("[data-rating]")) {
+  for (const btn of $$(ctrl, "[data-rating]")) {
     if (Number(btn.dataset.rating) === s.rating) btn.classList.add("active");
     btn.title = ratingAnchors()[Number(btn.dataset.rating) - 1];
     btn.addEventListener("click", () => rateSession(Number(btn.dataset.rating)));
   }
-  const rev = ctrl.querySelector("[data-reviewed]");
+  const rev = /** @type {HTMLElement} */ (ctrl.querySelector("[data-reviewed]"));
   if (s.reviewed) rev.classList.add("active");
   rev.addEventListener("click", () => rateSession(null, true));
 }
@@ -597,17 +627,17 @@ function openDrawer(index, { direction = "right", dragProgress = null } = {}) {
   ratingBox.innerHTML = ratingAnchors()
     .map((label, i) => `<button class="rate-btn ${state.drawerRating === i + 1 ? "active" : ""}" data-rating="${i + 1}" title="${escapeHtml(label)}">${i + 1}</button>`)
     .join("");
-  for (const btn of ratingBox.querySelectorAll("[data-rating]")) {
+  for (const btn of $$(ratingBox, "[data-rating]")) {
     btn.addEventListener("click", () => {
       state.drawerRating = Number(btn.dataset.rating);
-      for (const b of ratingBox.querySelectorAll(".rate-btn")) b.classList.toggle("active", b === btn);
+      for (const b of $$(ratingBox, ".rate-btn")) b.classList.toggle("active", b === btn);
     });
   }
   const tagBox = $("item-tags");
   tagBox.innerHTML = ITEM_TAGS.map(
     (t) => `<button class="tag-btn ${state.drawerTags.has(t) ? "active" : ""}" data-tag="${t}">${t}</button>`,
   ).join("");
-  for (const btn of tagBox.querySelectorAll("[data-tag]")) {
+  for (const btn of $$(tagBox, "[data-tag]")) {
     btn.addEventListener("click", () => {
       const t = btn.dataset.tag;
       if (state.drawerTags.has(t)) state.drawerTags.delete(t);
@@ -710,6 +740,11 @@ function finishResumeGlide() {
   if (track.scrollTop < CARD_PREFETCH_PX) loadEarlierCards();
 }
 
+/**
+ * @param {string} name
+ * @param {string} [direction]
+ * @param {{ onComplete?: () => void }} [opts]
+ */
 function showScreen(name, direction = "forward", { onComplete } = {}) {
   const list = $("list-view");
   const review = $("review-view");
@@ -795,8 +830,8 @@ function wireGestures() {
 
   track.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
-    const card = e.target?.closest?.(".card");
-    start = { x: e.clientX, y: e.clientY, index: card ? Number(card.dataset.index) : state.activeIndex };
+    const card = eventTarget(e).closest(".card");
+    start = { x: e.clientX, y: e.clientY, index: card ? Number(/** @type {HTMLElement} */ (card).dataset.index) : state.activeIndex };
     last = { ...start };
     cardDrag = null;
     pointerId = e.pointerId;
@@ -843,7 +878,7 @@ function wireGestures() {
   };
   drawer.addEventListener("pointerdown", (e) => {
     if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
-    if (e.target?.closest?.("textarea, input, button, a")) return;
+    if (eventTarget(e).closest("textarea, input, button, a")) return;
     drawerStart = { x: e.clientX, y: e.clientY };
     drawerLast = { ...drawerStart };
     drawerPointerId = e.pointerId;
@@ -901,14 +936,14 @@ function wireChrome() {
   $("drawer-save").addEventListener("click", saveDrawer);
   // delegated so batched rows/cards do not need a listener per element
   $("session-list").addEventListener("click", (e) => {
-    const row = e.target.closest(".session-row");
-    if (row) openSession(row.dataset.id);
+    const row = eventTarget(e).closest(".session-row");
+    if (row) openSession(/** @type {HTMLElement} */ (row).dataset.id);
   });
   $("card-track").addEventListener("click", (e) => {
-    const full = e.target.closest(".load-full");
-    if (full) return loadFull(full.dataset.item, full);
-    const annotate = e.target.closest(".card-annotate");
-    if (annotate) return openDrawer(Number(annotate.dataset.index));
+    const full = eventTarget(e).closest(".load-full");
+    if (full) return loadFull(/** @type {HTMLElement} */ (full).dataset.item, full);
+    const annotate = eventTarget(e).closest(".card-annotate");
+    if (annotate) return openDrawer(Number(/** @type {HTMLElement} */ (annotate).dataset.index));
   });
 }
 

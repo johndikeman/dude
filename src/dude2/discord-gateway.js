@@ -33,7 +33,7 @@ export async function shouldIngest(clientUserId, message, { trackedThread = fals
   if (message.reference?.messageId) {
     const referenced = await Promise.race([
       message.fetchReference(),
-      new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+      /** @type {Promise<null>} */ (new Promise((resolve) => setTimeout(() => resolve(null), 5000))),
     ]).catch(() => null);
     if (referenced?.author?.id === clientUserId) return true;
   }
@@ -43,6 +43,11 @@ export async function shouldIngest(clientUserId, message, { trackedThread = fals
 /**
  * create a logged-in client that calls onMessage({channelId, content,
  * messageId}) for every relevant message. returns { client, close() }.
+ * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg
+ * @param {{
+ *   onMessage?: (info: any) => unknown,
+ *   isTrackedThread?: (channelId: string) => boolean,
+ * }} [opts]
  */
 export async function createGateway(cfg, { onMessage, isTrackedThread = () => false } = {}) {
   const client = new Client({
@@ -84,7 +89,9 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
      */
     createThread: async ({ parentChannelId, name, initialMessage }) => {
       const parent = await client.channels.fetch(parentChannelId);
-      if (!parent?.send) throw new Error(`cannot create thread: channel ${parentChannelId} is not sendable`);
+      if (!parent || !("send" in parent)) {
+        throw new Error(`cannot create thread: channel ${parentChannelId} is not sendable`);
+      }
       const starter = await parent.send(initialMessage || name || "engineering run");
       const thread = await starter.startThread({
         name: String(name || threadName(initialMessage)).slice(0, 100),
@@ -95,6 +102,7 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
     /** send a reply into a channel/thread on behalf of a run */
     sendReply: async ({ channelId, text }) => {
       const channel = await client.channels.fetch(channelId);
+      if (!channel || !("send" in channel)) throw new Error(`channel ${channelId} is not sendable`);
       await channel.send(text);
     },
     /** discord expires typing after ~10s; refresh until this run exits. */
@@ -106,6 +114,7 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
         try {
           channelPromise ??= client.channels.fetch(channelId);
           const channel = await channelPromise;
+          if (!channel || !("sendTyping" in channel)) return;
           if (!stopped) await channel.sendTyping();
         } catch {
           channelPromise = null;
@@ -127,6 +136,10 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
  *
  * exported for unit testing. `before` keeps the message being ingested out of
  * the history; the prompt already carries its content separately.
+ */
+/**
+ * @param {any} message
+ * @param {{ limit?: number, maxChars?: number, timeoutMs?: number }} [opts]
  */
 export async function fetchThreadContent(message, {
   limit = THREAD_HISTORY_LIMIT,
@@ -166,6 +179,10 @@ export async function fetchThreadContent(message, {
   }
 }
 
+/**
+ * @param {any} message
+ * @param {{ includeThreadContent?: boolean }} [opts]
+ */
 export async function messageToRunInfo(message, { includeThreadContent = false } = {}) {
   const sourceChannelId = message.channel?.id ?? message.channelId;
   let channelId = sourceChannelId;

@@ -240,6 +240,10 @@ export async function loadWaitFunction(name, dir) {
  * info (purpose/oneshot/args), loaded BEFORE check() because a check may
  * legitimately delete its own function file (one-shot retire).
  */
+/**
+ * @param {string} name
+ * @param {{ dir?: string, stateFile?: string }} [opts]
+ */
 export async function runWaitFunction(name, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -270,6 +274,10 @@ export async function runWaitFunction(name, { dir, stateFile } = {}) {
  *
  * a refresh failure is non-fatal (logged, original state kept).
  */
+/**
+ * @param {string} name
+ * @param {{ dir?: string, stateFile?: string }} [opts]
+ */
 export async function refreshWaitFunctionState(name, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -298,6 +306,10 @@ export async function refreshWaitFunctionState(name, { dir, stateFile } = {}) {
  * agent builds a custom "wake me when X happens, once" trigger for a
  * future version of itself (see the wait-functions skill).
  */
+/**
+ * @param {string} name
+ * @param {{ dir?: string, stateFile?: string }} [opts]
+ */
 export function consumeOneShot(name, { dir, stateFile } = {}) {
   const dirs = dir ? [dir] : listFunctionDirs();
   for (const d of dirs) {
@@ -325,6 +337,11 @@ export function consumeOneShot(name, { dir, stateFile } = {}) {
  * refresh re-saves the current state after a clean run. on an unclean run
  * the pre-fire state survives -> the function re-fires next tick (retry
  * semantics) instead of losing the event.
+ */
+/**
+ * @param {string} name
+ * @param {any} priorState
+ * @param {{ dir?: string, stateFile?: string }} [opts]
  */
 export function restoreWaitFunctionState(name, priorState, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
@@ -427,6 +444,14 @@ export async function stageUnitResult(unit, execFn = execFileAsync) {
  * stage run resumes from the project doc's pipeline state (checkpointed by
  * the SKILL.md standing orders), so a mid-run kill never strands the
  * pipeline waiting forever. returns what was re-queued, or null. */
+/**
+ * @param {{
+ *   pendingFile?: string,
+ *   lastFile?: string,
+ *   execFn?: typeof execFileAsync,
+ *   log?: (message: string) => void,
+ * }} [opts]
+ */
 export async function redispatchTimedOutStage({ pendingFile = defaultPendingStageFile(), lastFile = defaultLastStageFile(), execFn, log = console.error } = {}) {
   if (readPendingStage(pendingFile)) return null; // something already queued
   const last = readLastStage(lastFile);
@@ -448,6 +473,9 @@ export function stageUnitName(project, stage) {
  * no agent is running (same busyCheck as wait functions); the orchestrator
  * re-fires via the ai-projects wait function on the next tick otherwise.
  * on successful spawn, clears the pending file and logs the dispatch.
+ */
+/**
+ * @param {{ stateFile?: string, spawnFn?: Function }} [opts]
  */
 export async function dispatchPendingStage({ stateFile, spawnFn } = {}) {
   const stage = readPendingStage();
@@ -553,6 +581,10 @@ const RUNNER_KEY = "_runner";
  * the run's outcome is learned lazily on a later tick (see
  * processPendingRebaselines): the agent writes last-run.json on exit.
  */
+/**
+ * @param {string} name
+ * @param {{ firedAt?: string, oneshotName?: string|null, stateFile?: string }} [opts]
+ */
 export function recordPendingRebaseline(name, { firedAt, oneshotName = null, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -573,6 +605,9 @@ export function recordPendingRebaseline(name, { firedAt, oneshotName = null, sta
  *   - no newer result                            → agent died uncleanly
  *     before writing (SIGKILL etc.): same as failure
  *   - an agent is still running                  → keep pending, skip
+ */
+/**
+ * @param {{ dir?: string, stateFile?: string }} [opts]
  */
 export async function processPendingRebaselines({ dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
@@ -608,6 +643,9 @@ export async function processPendingRebaselines({ dir, stateFile } = {}) {
 }
 
 /** names currently owned by a detached in-flight-or-unresolved run */
+/**
+ * @param {{ stateFile?: string }} [opts]
+ */
 export function pendingRebaselineNames({ stateFile } = {}) {
   const state = loadState(stateFile || defaultStateFile());
   return Object.keys(state[RUNNER_KEY] || {});
@@ -626,8 +664,19 @@ export function pendingRebaselineNames({ stateFile } = {}) {
  *
  * returns summary array.
  */
+/**
+ * @param {{
+ *   dir?: string,
+ *   stateFile?: string,
+ *   invoke?: boolean,
+ *   spawnFn?: Function,
+ *   busyCheck?: boolean,
+ *   forceDetached?: boolean,
+ * }} [opts]
+ */
 export async function runAllWaitFunctions({ dir, stateFile, invoke = true, spawnFn, busyCheck = true, forceDetached = false } = {}) {
   const names = listWaitFunctions(dir);
+  /** @type {any[]} */
   const results = [];
   for (const name of names) {
     // if an agent run is already in flight (scheduled timer run, PM

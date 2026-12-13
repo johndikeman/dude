@@ -41,6 +41,25 @@ const VALID_SOURCES = ["discord", "wait-runner", "file-drop", "file-watch", "sch
 const VALID_TYPES = ["prompt", "purpose", "callback"];
 
 /**
+ * a normalized queue entry (see `shape()` / `normalizeInput()`).
+ * @typedef {Object} QueueEntry
+ * @property {number} [id]
+ * @property {"discord"|"wait-runner"|"file-drop"|"file-watch"|"schedule"|"api"} source
+ * @property {"prompt"|"purpose"|"callback"} type
+ * @property {string|null} [context]
+ * @property {string|null} [runId]
+ * @property {string|null} [dedupeKey]
+ * @property {string|null} [channelId]
+ * @property {string|null} [author]
+ * @property {string|null} [parentRunId]
+ * @property {string|null} [trigger]
+ * @property {string[]} [args]
+ * @property {string} [status]
+ * @property {number} [retryCount]
+ * @property {string} [createdAt]
+ */
+
+/**
  * normalize a raw input into a queue entry shape. throws on garbage so
  * bad inputs are loud, not silently dropped.
  */

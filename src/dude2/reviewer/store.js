@@ -536,7 +536,16 @@ function validateRating(rating) {
   return n;
 }
 
-/** whole-session rating / notes / reviewed. returns the shaped session. */
+/**
+ * whole-session rating / notes / reviewed. returns the shaped session.
+ * @param {any} db
+ * @param {string} sessionId
+ * @param {{ rating?: number|null, notes?: string|null, reviewed?: boolean }} [annotations]
+ * @param {{
+ *   cfg?: ReturnType<typeof import("../config.js").loadConfig>|null,
+ *   openDb?: (file: string) => any,
+ * }} [opts]
+ */
 export function annotateSession(db, sessionId, { rating, notes, reviewed } = {}, { cfg = null, openDb } = {}) {
   const existing = db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId);
   if (!existing) return null;
@@ -558,6 +567,11 @@ export function annotateSession(db, sessionId, { rating, notes, reviewed } = {},
  * remember where the reviewer left off. `max_index` is monotonic and drives
  * the progress meter (how far through the session john has read); `index` is
  * the exact card to resume on, so swiping back is honoured on reopen.
+ */
+/**
+ * @param {any} db
+ * @param {string} sessionId
+ * @param {{ index?: number, itemId?: string|null }} [progress]
  */
 export function saveProgress(db, sessionId, { index, itemId } = {}) {
   const session = db.prepare("SELECT item_count FROM sessions WHERE session_id = ?").get(sessionId);
@@ -582,7 +596,13 @@ export function saveProgress(db, sessionId, { index, itemId } = {}) {
 
 const ALLOWED_TAGS = new Set(["good", "wrong", "waste", "unsafe", "slow", "needs_context"]);
 
-/** per-item annotation; unknown tags are filtered out. */
+/**
+ * per-item annotation; unknown tags are filtered out.
+ * @param {any} db
+ * @param {string} sessionId
+ * @param {string} itemId
+ * @param {{ rating?: number|null, tags?: string[], note?: string|null }} [annotation]
+ */
 export function annotateItem(db, sessionId, itemId, { rating, tags, note } = {}) {
   const item = db
     .prepare("SELECT 1 FROM items WHERE session_id = ? AND item_id = ?")
