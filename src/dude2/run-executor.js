@@ -20,9 +20,9 @@ import { buildTriggerDescriptor } from "../agent-prompt.js";
 
 /**
  * build (cmd, env, opts) for spawning one run.
- * @param {object} cfg  dude2 config (loadConfig())
- * @param {object} entry claimed queue entry {id, source, type, context, runId}
- * @param {object} [opts] { runImplPath: string|null }
+ * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg dude2 config (loadConfig())
+ * @param {import("./queue.js").QueueEntry & { runId: string }} entry claimed queue entry
+ * @param {{ runImplPath?: string|null }} [opts]
  */
 export function buildRunInvocation(cfg, entry, opts = {}) {
   const impl = opts.runImplPath ?? cfg.runImpl ?? defaultV1AgentPath();
@@ -36,6 +36,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
   if (entry.context) args.push("--context", entry.context);
   if (Array.isArray(entry.args)) args.push(...entry.args.map(String));
 
+  /** @type {Record<string, string|undefined>} */
   const env = {
     ...process.env,
     // v1 binary reads these; point every one of them at dude2 state
@@ -103,6 +104,10 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
  * other trigger names its actual source so scheduled pings are actionable.
  * an explicit entry.trigger (set by the watcher/drop/CLI) wins.
  */
+/**
+ * @param {Partial<import("./queue.js").QueueEntry>} [entry]
+ * @returns {{ text: string, silent: boolean }}
+ */
 export function describeTrigger(entry = {}) {
   const explicit = typeof entry.trigger === "string" ? entry.trigger.trim() : "";
   const silent = entry.source === "discord";
@@ -129,6 +134,11 @@ export function describeTrigger(entry = {}) {
  * newest-mtime pi session jsonl under sessions/<parentRunId>/. undefined when
  * the run dir is missing/empty (the child still gets DUDE2_PARENT_RUN_ID; it
  * just cannot name a session file yet).
+ */
+/**
+ * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg
+ * @param {string|null} parentRunId
+ * @param {{ fsMod?: typeof fs }} [opts]
  */
 export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) {
   if (!parentRunId) return undefined;
@@ -179,6 +189,10 @@ export function defaultV1AgentPath() {
  * is this process's run finished? reads the run result file the v1 agent
  * writes on exit (src/run-result.js convention) — the dispatcher polls
  * child exit directly, so this is only a helper for tests/inspection.
+ */
+/**
+ * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg
+ * @param {string} runId
  */
 export function resultFilePath(cfg, runId) {
   return cfg.lastRunFile ?? path.join(cfg.configDir, "last-run.json");

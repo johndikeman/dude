@@ -393,6 +393,15 @@ async function notifyRunStart({ trigger, purpose, context }) {
   }
 }
 
+/**
+ * @param {{
+ *   outcome: string,
+ *   trigger: any,
+ *   summary?: string,
+ *   err?: any,
+ *   sessionFile?: string|null,
+ * }} opts
+ */
 async function notifyRunFinish({ outcome, trigger, summary, err, sessionFile }) {
   if (!shouldNotifyRun()) {
     // discord-triggered runs stay silent for start/finish pings, but the

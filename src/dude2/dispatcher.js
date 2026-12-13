@@ -369,21 +369,29 @@ export async function prepareSessionThread(entry, { config, gateway, fsMod = fs 
 /**
  * the dispatcher core. wires queue -> registry -> spawn, with injectable
  * gateway + spawner so e2e runs it against mocks.
+ * @param {{
+ *   config?: ReturnType<typeof import("./config.js").loadConfig>,
+ *   db?: any,
+ *   spawnRunImpl?: Function,
+ *   gateway?: any,
+ *   logDb?: any,
+ * }} [opts]
  */
 export function createDispatcher({
   config = cfg,
   db,
-  spawnRunImpl = spawnRun,
+  spawnRunImpl,
   gateway = null, // { sendReply({channelId, text}) } when discord is wired
   logDb = null, // unified logging sqlite (phase 4); auto-opened when null
 } = {}) {
+  const spawnImpl = spawnRunImpl ?? spawnRun;
   const threadToRun = {}; // channelId -> runId (us2.1 mapping)
   const runsByQueue = {}; // queueId -> {runId, child}
   const channelByRun = {}; // runId -> channelId (reply forwarding)
   const typingByQueue = {}; // queueId -> stop function (whole-run typing)
   const logIndex = logDb ?? openLogIndex(config);
 
-  function spawnRun(entry) {
+  function spawnEntry(entry) {
     const runId = entry.runId || newRunId();
     if (!canSpawn(config.agentsStateFile, config.maxConcurrentRuns)) {
       log("dispatcher", `concurrency cap (${config.maxConcurrentRuns}) reached; requeueing #${entry.id}`);
@@ -404,7 +412,7 @@ export function createDispatcher({
       parentRunId: entry.parentRunId ?? null,
       parentSessionId: inv.env.DUDE2_PARENT_SESSION ? sessionIdFromPath(inv.env.DUDE2_PARENT_SESSION) : null,
     });
-    const child = spawnRunImpl(inv, { runId, entry });
+    const child = spawnImpl(inv, { runId, entry });
     if (child == null) return null;
     if (child.pid) setRunPid(config.agentsStateFile, runId, child.pid);
     // capture run stdout/stderr -> per-run jsonl as pi-stdout entries
@@ -434,7 +442,7 @@ export function createDispatcher({
       // session even after a dispatcher restart.
       attachChannel(db, entry.id, prepared.channelId);
     }
-    const spawned = spawnRun(prepared);
+    const spawned = spawnEntry(prepared);
     if (!spawned) {
       // cap hit: put it back for the next tick (not lost, just deferred)
       requeue(db, entry.id);
@@ -546,7 +554,7 @@ export function createDispatcher({
     reapFinished,
     reapReplies,
     reapPresence,
-    spawnRun,
+    spawnRun: spawnEntry,
     threadToRun,
     ingestDiscordMessage: (msg) => {
       // us2.1: a reply in a channel that maps to a live run is a callback

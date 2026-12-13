@@ -127,14 +127,14 @@ export function resolveNotifyChannelId(paths = {}) {
  * @param {object} opts
  * @param {import('discord.js').Client} [opts.existingClient] - the
  *   long-running service's client, if we're inside it
- * @param {string} opts.content - message body
+ * @param {string} [opts.content] - message body
  * @param {{configDir?: string}} [opts.paths]
  * @param {(info: string) => void} [opts.log]
  * @returns {Promise<import('discord.js').Message | null>}
  */
 export async function sendNotify({
   existingClient,
-  content,
+  content = "",
   paths = {},
   log = () => {},
 } = {}) {

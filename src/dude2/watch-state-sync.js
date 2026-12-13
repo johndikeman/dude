@@ -106,6 +106,9 @@ export function syncAttributedChanges({ stateFile, files, before, fsMod = fs, no
 }
 
 /** convenience wrapper: full attribution pass for one finished tool call */
+/**
+ * @param {{ env?: NodeJS.ProcessEnv, before?: any }} [opts]
+ */
 export function syncAfterToolCall({ env = process.env, before } = {}) {
   const { stateFile, files } = watchFilesFromEnv(env);
   return syncAttributedChanges({ stateFile, files, before });

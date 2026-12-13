@@ -64,7 +64,16 @@ export function appendSessionMarker(session, customType, data) {
 
 /** write the interrupted breadcrumb. returns the breadcrumb object.
  * channelId/runId let recovery put the resume back into the same discord
- * thread instead of spawning a fresh one. */
+ * thread instead of spawning a fresh one.
+ * @param {{
+ *   reason?: string,
+ *   sessionFile?: string|null,
+ *   purpose?: string|null,
+ *   channelId?: string|null,
+ *   runId?: string|null,
+ *   configDir?: string,
+ * }} [opts]
+ */
 export function writeBreadcrumb({ reason, sessionFile, purpose = null, channelId = null, runId = null, configDir } = {}) {
   const file = breadcrumbFile(configDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -80,7 +89,10 @@ export function writeBreadcrumb({ reason, sessionFile, purpose = null, channelId
   return bc;
 }
 
-/** read the breadcrumb; null when missing/corrupt/stale past TTL. */
+/**
+ * read the breadcrumb; null when missing/corrupt/stale past TTL.
+ * @param {{ configDir?: string, ttlMs?: number, now?: number }} [opts]
+ */
 export function readBreadcrumb({ configDir, ttlMs = RESUME_ONESHOT_TTL_MS, now = Date.now() } = {}) {
   try {
     const bc = JSON.parse(fs.readFileSync(breadcrumbFile(configDir), "utf8"));
@@ -101,6 +113,16 @@ export function clearBreadcrumb(configDir) {
  * write the resume one-shot wait function. fixed name → at most one
  * pending resume; a newer kill overwrites the older one. returns the
  * path written.
+ */
+/**
+ * @param {{
+ *   reason?: string,
+ *   ts?: string,
+ *   sessionFile?: string|null,
+ *   purpose?: string|null,
+ *   dir?: string,
+ *   configDir?: string,
+ * }} [opts]
  */
 export function writeResumeOneShot({ reason, ts, sessionFile, purpose = null, dir = userFunctionsDir(), configDir } = {}) {
   fs.mkdirSync(dir, { recursive: true });

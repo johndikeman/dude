@@ -40,6 +40,15 @@ function pick(arr) {
  * start cycling presence from the state file. returns stop().
  * client: { user: { setActivity(text, opts) } } — discord.js client or
  * an e2e stub. never throws.
+ * @param {{
+ *   client?: { user?: { setActivity?: (text: string, opts?: object) => unknown } },
+ *   stateFile?: string,
+ *   intervalMs?: number,
+ *   setIntervalFn?: typeof setInterval,
+ *   clearIntervalFn?: typeof clearInterval,
+ *   fsMod?: typeof fs,
+ *   log?: (message: string) => void,
+ * }} [opts]
  */
 export function startPresenceCycler({
   client,
@@ -61,7 +70,7 @@ export function startPresenceCycler({
       client.user?.setActivity?.(text, { type: 0 /* Playing */ });
       log(`presence: "${text}"`);
     } catch (e) {
-      log(`presence update failed (non-fatal): ${e?.message || e}`);
+      log(`presence update failed (non-fatal): ${e instanceof Error ? e.message : e}`);
     }
   };
   apply();

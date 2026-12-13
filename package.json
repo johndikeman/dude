@@ -13,7 +13,9 @@
     "dude2-reviewer": "src/dude2/reviewer/cli.js"
   },
   "scripts": {
-    "start": "node src/index.js"
+    "start": "node src/index.js",
+    "typecheck": "tsc -p jsconfig.json",
+    "test": "node --test test/*.js test_*.js"
   },
   "exports": {
     ".": "./src/index.js"
@@ -26,5 +28,9 @@
     "obsidian-headless": "^0.0.14",
     "strip-ansi": "^7.2.0",
     "undici": "^8.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
   }
 }

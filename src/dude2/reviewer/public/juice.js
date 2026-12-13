@@ -8,7 +8,7 @@ import { juiceEnabled, annotationSheetOffset } from "./shared.js";
 const params = new URLSearchParams(location.search);
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 const enabled = juiceEnabled({ reducedMotion, juiceParam: params.get("juice") });
-const gsap = window.gsap ?? null;
+const gsap = /** @type {any} */ (window).gsap ?? null;
 let animations = [];
 let screenTween = null;
 
@@ -51,6 +51,10 @@ const edgeX = (el) => window.innerWidth || el?.offsetWidth || 320;
  * left so it travels right with the finger; left (keyboard/future) mirrors it.
  * the small rotation is what makes it read as a swing, not a slide.
  */
+/**
+ * @param {HTMLElement} el
+ * @param {{ direction?: string, strength?: number }} [opts]
+ */
 export function onAnnotationOpen(el, { direction = "right", strength = 1 } = {}) {
   if (!enabled || !gsap || !el) return null;
   const viewport = edgeX(el);
@@ -75,6 +79,10 @@ export function onAnnotationOpen(el, { direction = "right", strength = 1 } = {})
 /**
  * slide the sheet back out, then hide it. `direction` names the edge it exits
  * toward: "left" retraces the right-swipe entry, "right" dismisses forward.
+ */
+/**
+ * @param {HTMLElement} el
+ * @param {{ direction?: string, onComplete?: () => void }} [opts]
  */
 export function onAnnotationClose(el, { direction = "right", onComplete } = {}) {
   if (!enabled || !gsap || !el) {
@@ -137,6 +145,10 @@ export function onAnnotationTrackClose(el, progress = 0) {
  * settle a partially dragged sheet. `open` snaps it back to rest; otherwise
  * it continues off the left edge (the edge it was pulled in from) and calls
  * onComplete.
+ */
+/**
+ * @param {HTMLElement} el
+ * @param {{ open?: boolean, onComplete?: () => void }} [opts]
  */
 export function onAnnotationSnap(el, { open = true, onComplete } = {}) {
   if (!enabled || !gsap || !el) {
@@ -209,6 +221,11 @@ export function onSessionRated(anchor) {
  * slide between the list and review screens. forward = new screen enters
  * from the right; back = new screen enters from the left. returns the
  * timeline so callers can skip the fallback hidden-toggle when juice is on.
+ */
+/**
+ * @param {HTMLElement} fromEl
+ * @param {HTMLElement} toEl
+ * @param {{ direction?: string, onComplete?: () => void }} [opts]
  */
 export function onScreenTransition(fromEl, toEl, { direction = "forward", onComplete } = {}) {
   if (!enabled || !gsap || !fromEl || !toEl) return null;

@@ -31,6 +31,14 @@ export function defaultLastRunFile() {
  * on `process.on("exit")` — handlers there are sync-only, which is fine
  * since this is a single small write.
  */
+/**
+ * @param {{
+ *   exitCode?: number,
+ *   sessionFile?: string|null,
+ *   purpose?: string|null,
+ *   file?: string,
+ * }} [opts]
+ */
 export function writeRunResult({ exitCode, sessionFile = null, purpose = null, file = defaultLastRunFile() } = {}) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });

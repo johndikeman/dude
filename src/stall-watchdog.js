@@ -83,6 +83,20 @@ function fmtMs(ms) {
  * line and included in the onStall payload, so one stall incident
  * answers those questions from the persistent log alone.
  */
+/**
+ * @param {{
+ *   stallMs?: number|null,
+ *   diagMs?: number,
+ *   log?: (message: string) => void,
+ *   onStall?: (diag: any) => void,
+ *   setIntervalFn?: typeof setInterval,
+ *   clearIntervalFn?: typeof clearInterval,
+ *   setTimeoutFn?: typeof setTimeout,
+ *   clearTimeoutFn?: typeof clearTimeout,
+ *   nowFn?: () => number,
+ *   getDiagnostics?: (() => string)|null,
+ * }} [opts]
+ */
 export function createStallWatchdog({
   stallMs: stallThreshold = stallMs(),
   diagMs: diagInterval = diagMs(),
@@ -232,6 +246,10 @@ export function isStallProgressEvent(eventType) {
 }
 
 /** nudge prompt sent after a stall-abort, telling the model to continue */
+/**
+ * @param {number} attempt
+ * @param {{ idleMs?: number, idleSince?: any }} [opts]
+ */
 export function stallNudgePrompt(attempt, { idleMs, idleSince } = {}) {
   return (
     `your previous llm request stalled — the backend sent no data for ` +

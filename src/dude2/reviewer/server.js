@@ -32,6 +32,16 @@ const PREVIEW_LIMIT = 8192;
 const FULL_LIMIT = 32768;
 const BODY_LIMIT = 1_000_000;
 
+/**
+ * an Error carrying an HTTP status for the JSON error handler.
+ * @param {string} message
+ * @param {number} status
+ * @returns {Error & { status: number }}
+ */
+function httpError(message, status) {
+  return Object.assign(new Error(message), { status });
+}
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -100,8 +110,8 @@ async function streamOverview(req, res, db, opts) {
 
   const flush = () =>
     new Promise((resolve) => {
-      if (!gz) return resolve();
-      gz.flush(zlib.constants.Z_SYNC_FLUSH, () => resolve());
+      if (!gz) return resolve(undefined);
+      gz.flush(zlib.constants.Z_SYNC_FLUSH, () => resolve(undefined));
     });
   const write = async (obj) => {
     if (closed) return false;
@@ -155,9 +165,7 @@ function readBody(req, limit = BODY_LIMIT) {
       if (size > limit) {
         tooLarge = true;
         chunks.length = 0;
-        const err = new Error("payload too large");
-        err.status = 413;
-        reject(err);
+        reject(httpError("payload too large", 413));
         return;
       }
       chunks.push(chunk);
@@ -168,9 +176,7 @@ function readBody(req, limit = BODY_LIMIT) {
       try {
         resolve(JSON.parse(raw));
       } catch {
-        const err = new Error("invalid json");
-        err.status = 400;
-        reject(err);
+        reject(httpError("invalid json", 400));
       }
     });
     req.on("error", reject);
@@ -378,7 +384,7 @@ export function createServer({ cfg, db, fsMod = fs, sync = null }) {
       });
     },
     close() {
-      return new Promise((resolve) => server.close(() => resolve()));
+      return new Promise((resolve) => server.close(() => resolve(undefined)));
     },
   };
 }

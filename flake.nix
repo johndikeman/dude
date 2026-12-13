@@ -54,7 +54,7 @@
             pname = "dude-agent";
             version = "0.1.0";
             src = ./.;
-            npmDepsHash = "sha256-+7/Mc7nGnAZvOJ6TJaL0GACuDPWlno4AQwzAWNIaY8Y=";
+            npmDepsHash = "sha256-J5pkOq6ZAl5SBmi7gJ73ZhriZBcpFmoTXO/xpAUSwB8=";
             npmDepsFetcherVersion = 2;
             dontNpmBuild = true;
             postInstall = ''
