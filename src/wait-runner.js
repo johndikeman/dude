@@ -36,25 +36,10 @@ import { maxRuntimeMs, stageRuntimeMs } from "./runtime-cap.js";
 import { execFile } from "child_process";
 import { promisify } from "util";
 
-/**
- * @typedef {Record<string, any>} WaitState
- * @typedef {{fire?: boolean, context?: unknown, state?: unknown}} WaitCheckResult
- * @typedef {{check: (ctx: {state: unknown}) => WaitCheckResult|Promise<WaitCheckResult>, purpose: string|null, oneshot: boolean, args: string[]}} WaitFunctionModule
- * @typedef {{dir?: string, stateFile?: string}} WaitOptions
- * @typedef {{name: string, fired?: boolean, context?: string|null, skippedBusy?: boolean, error?: string, invoked?: {detached: boolean, unit: string, firedAt: string}|{exitCode?: number|null, error?: string}, rebaselined?: boolean, oneshotConsumed?: boolean}} WaitResult
- * @typedef {{project: string, stage: string, unit: string}} LastStage
- * @typedef {(cmd: string, args: string[], opts?: import('child_process').SpawnOptions) => import('child_process').ChildProcess} SpawnFn
- * @typedef {(cmd: string, args: string[]) => Promise<{stdout: string|Buffer}>} ExecFn
- */
-
 /** systemd RuntimeMaxSec for detached wait-fired agent runs (passed as
  * --property; the --runtime-maxsec shorthand was removed in systemd 259).
  * matches the in-agent runtime cap (slightly larger so the cap's graceful
  * abort gets a chance before systemd kills the cgroup). 0/null disables. */
-/**
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {number|null}
- */
 export function defaultRuntimeMaxSec(env = process.env) {
   const ms = maxRuntimeMs(env);
   return ms > 0 ? Math.ceil(ms / 1000) : null;
@@ -66,10 +51,6 @@ export function defaultRuntimeMaxSec(env = process.env) {
  * post their summary — silent deaths 2026-11-26/27). the in-agent cap
  * for stage runs (src/index.js) is armed slightly SMALLER than this so
  * the graceful abort+release path fires before systemd kills the cgroup. */
-/**
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {number|null}
- */
 export function stageRuntimeMaxSec(env = process.env) {
   const ms = stageRuntimeMs(env);
   return ms > 0 ? Math.ceil(ms / 1000) : null;
@@ -90,10 +71,6 @@ export function defaultStateFile() {
     );
 }
 
-/**
- * @param {string} file
- * @returns {WaitState}
- */
 export function loadState(file) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -102,10 +79,6 @@ export function loadState(file) {
   }
 }
 
-/**
- * @param {string} file
- * @param {WaitState} state
- */
 export function saveState(file, state) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(state, null, 2));
@@ -146,7 +119,7 @@ export function acquireLock(file = defaultLockFile(), { staleMs = LOCK_STALE_MS,
       process.kill(existing.pid, 0);
       alive = true;
     } catch (err) {
-      alive = err instanceof Error && /** @type {NodeJS.ErrnoException} */ (err).code === "EPERM";
+      alive = err.code === "EPERM";
     }
     const age = now - (existing.startedAt || 0);
     if (alive && age < staleMs) return null; // skip this tick
@@ -183,10 +156,6 @@ export function releaseLock(file = defaultLockFile()) {
  * this is the "expanded context values" interface — richer payloads
  * without changing the single --context flag.
  */
-/**
- * @param {unknown} context
- * @returns {string|null}
- */
 export function normalizeContext(context) {
   if (context == null) return null;
   if (typeof context === "string") return context;
@@ -194,7 +163,7 @@ export function normalizeContext(context) {
     return context.map(normalizeContext).filter(Boolean).join("\n") || null;
   }
   if (typeof context === "object") {
-    const lines = Object.entries(/** @type {Record<string, unknown>} */ (context))
+    const lines = Object.entries(context)
       .filter(([, v]) => v != null && v !== "")
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
     return lines.join("\n") || null;
@@ -221,10 +190,6 @@ export function listFunctionDirs(bundledDir = process.env.DUDE_WAIT_FUNCTIONS_DI
 }
 
 /** list wait function names (files *.js across all functions dirs, minus .js) */
-/**
- * @param {string} [dir]
- * @returns {string[]}
- */
 export function listWaitFunctions(dir) {
   const dirs = dir ? [dir] : listFunctionDirs();
   const names = new Set();
@@ -246,11 +211,6 @@ export function listWaitFunctions(dir) {
  * export `args: ["--some-flag"]` to append extra CLI flags to the agent
  * invocation (e.g. the resume oneshot passes --resume-interrupted).
  */
-/**
- * @param {string} name
- * @param {string} [dir]
- * @returns {Promise<WaitFunctionModule>}
- */
 export async function loadWaitFunction(name, dir) {
   const dirs = dir ? [dir] : listFunctionDirs();
   let file = null;
@@ -268,7 +228,7 @@ export async function loadWaitFunction(name, dir) {
   }
   return {
     check: fn,
-    purpose: mod.purpose !== undefined ? (mod.purpose === null ? null : String(mod.purpose)) : name,
+    purpose: mod.purpose !== undefined ? mod.purpose : name,
     oneshot: mod.oneshot === true,
     args: Array.isArray(mod.args) ? mod.args.map(String) : [],
   };
@@ -280,10 +240,6 @@ export async function loadWaitFunction(name, dir) {
  * info (purpose/oneshot/args), loaded BEFORE check() because a check may
  * legitimately delete its own function file (one-shot retire).
  */
-/**
- * @param {string} name
- * @param {WaitOptions} [opts]
- */
 export async function runWaitFunction(name, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -292,7 +248,7 @@ export async function runWaitFunction(name, { dir, stateFile } = {}) {
   try {
     result = await module.check({ state: state[name] ?? null });
   } catch (err) {
-    throw new Error(`wait function "${name}" check() failed: ${err instanceof Error ? err.message : err}`);
+    throw new Error(`wait function "${name}" check() failed: ${err.message}`);
   }
   if (result === null || typeof result !== "object") {
     throw new Error(`wait function "${name}" returned ${result}; expected { fire, context, state }`);
@@ -314,10 +270,6 @@ export async function runWaitFunction(name, { dir, stateFile } = {}) {
  *
  * a refresh failure is non-fatal (logged, original state kept).
  */
-/**
- * @param {string} name
- * @param {WaitOptions} [opts]
- */
 export async function refreshWaitFunctionState(name, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -326,7 +278,7 @@ export async function refreshWaitFunctionState(name, { dir, stateFile } = {}) {
   try {
     result = await check({ state: state[name] ?? null });
   } catch (err) {
-    throw new Error(`wait function "${name}" refresh check() failed: ${err instanceof Error ? err.message : err}`);
+    throw new Error(`wait function "${name}" refresh check() failed: ${err.message}`);
   }
   if (result === null || typeof result !== "object") {
     throw new Error(`wait function "${name}" returned ${result}; expected { fire, context, state }`);
@@ -345,11 +297,6 @@ export async function refreshWaitFunctionState(name, { dir, stateFile } = {}) {
  * and clears its persisted state — the wait is consumed. used when an
  * agent builds a custom "wake me when X happens, once" trigger for a
  * future version of itself (see the wait-functions skill).
- */
-/**
- * @param {string} name
- * @param {WaitOptions} [opts]
- * @returns {true}
  */
 export function consumeOneShot(name, { dir, stateFile } = {}) {
   const dirs = dir ? [dir] : listFunctionDirs();
@@ -378,11 +325,6 @@ export function consumeOneShot(name, { dir, stateFile } = {}) {
  * refresh re-saves the current state after a clean run. on an unclean run
  * the pre-fire state survives -> the function re-fires next tick (retry
  * semantics) instead of losing the event.
- */
-/**
- * @param {string} name
- * @param {unknown} priorState
- * @param {WaitOptions} [opts]
  */
 export function restoreWaitFunctionState(name, priorState, { dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
@@ -418,10 +360,6 @@ export function defaultPendingStageFile() {
     );
 }
 
-/**
- * @param {string} [file]
- * @returns {{project: string, stage: string}|null}
- */
 export function readPendingStage(file = defaultPendingStageFile()) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -449,20 +387,12 @@ export function defaultLastStageFile() {
 
 /** remember the most recently dispatched stage run so a later tick can
  * detect a timeout kill (Result=timeout) and re-queue it. */
-/**
- * @param {{project: string, stage: string, unit: string}} last
- * @param {string} [file]
- */
 export function recordLastStage({ project, stage, unit }, file = defaultLastStageFile()) {
   fs.writeFileSync(file, JSON.stringify({
     project, stage, unit, dispatchedAt: new Date().toISOString(),
   }));
 }
 
-/**
- * @param {string} [file]
- * @returns {LastStage|null}
- */
 export function readLastStage(file = defaultLastStageFile()) {
   try {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -481,11 +411,6 @@ const execFileAsync = promisify(execFile);
 
 /** systemd Result of a (user) transient unit: "success"/"failed"/
  * "timeout"/... — null when the unit doesn't exist or systemctl fails. */
-/**
- * @param {string} unit
- * @param {ExecFn} [execFn]
- * @returns {Promise<string|null>}
- */
 export async function stageUnitResult(unit, execFn = execFileAsync) {
   try {
     const { stdout } = await execFn("systemctl", ["show", "--user", "-p", "Result", "--value", unit]);
@@ -502,9 +427,6 @@ export async function stageUnitResult(unit, execFn = execFileAsync) {
  * stage run resumes from the project doc's pipeline state (checkpointed by
  * the SKILL.md standing orders), so a mid-run kill never strands the
  * pipeline waiting forever. returns what was re-queued, or null. */
-/**
- * @param {{pendingFile?: string, lastFile?: string, execFn?: ExecFn, log?: (info:string)=>void}} [opts]
- */
 export async function redispatchTimedOutStage({ pendingFile = defaultPendingStageFile(), lastFile = defaultLastStageFile(), execFn, log = console.error } = {}) {
   if (readPendingStage(pendingFile)) return null; // something already queued
   const last = readLastStage(lastFile);
@@ -517,11 +439,6 @@ export async function redispatchTimedOutStage({ pendingFile = defaultPendingStag
 }
 
 /** systemd-safe unit name for a stage run */
-/**
- * @param {string} project
- * @param {string} stage
- * @returns {string}
- */
 export function stageUnitName(project, stage) {
   return `dude-eng-${project}-${stage}`.replace(/[^a-zA-Z0-9_.-]/g, "-");
 }
@@ -531,9 +448,6 @@ export function stageUnitName(project, stage) {
  * no agent is running (same busyCheck as wait functions); the orchestrator
  * re-fires via the ai-projects wait function on the next tick otherwise.
  * on successful spawn, clears the pending file and logs the dispatch.
- */
-/**
- * @param {{stateFile?: string, spawnFn?: SpawnFn}} [opts]
  */
 export async function dispatchPendingStage({ stateFile, spawnFn } = {}) {
   const stage = readPendingStage();
@@ -565,7 +479,7 @@ export async function dispatchPendingStage({ stateFile, spawnFn } = {}) {
 export function detachEnabled() {
   if (process.env.DUDE_WAIT_DETACH === "off") return false;
   // systemd user session present?
-  try { return fs.existsSync(`/run/user/${typeof process.getuid === "function" ? process.getuid() : -1}`); } catch { return false; }
+  try { return fs.existsSync(`/run/user/${process.getuid()}`); } catch { return false; }
 }
 
 const SYSTEMD_RUN_BIN = process.env.DUDE_SYSTEMD_RUN || "systemd-run";
@@ -586,10 +500,6 @@ const SYSTEMD_RUN_BIN = process.env.DUDE_SYSTEMD_RUN || "systemd-run";
  * the agent process itself is now systemd's, not ours). returns
  * { ok: false, error } if spawning fails or systemd-run rejects the
  * unit (caller falls back to the synchronous path).
- */
-/**
- * @param {{args: string[], spawnFn?: SpawnFn, unit: string, runtimeMaxSec?: number|null}} opts
- * @returns {Promise<{ok: true, unit: string}|{ok: false, error: string}>}
  */
 export function spawnDetachedAgent({ args, spawnFn, unit, runtimeMaxSec = defaultRuntimeMaxSec() }) {
   const setenv = Object.entries(process.env)
@@ -624,7 +534,7 @@ export function spawnDetachedAgent({ args, spawnFn, unit, runtimeMaxSec = defaul
       detached: true,
       stdio: ["ignore", "ignore", "pipe"], // capture the client's stderr
     });
-    child.stderr?.on?.("data", (/** @type {Buffer|string} */ d) => { stderr += String(d); });
+    child.stderr?.on?.("data", (d) => { stderr += String(d); });
     child.on("error", (e) => resolve({ ok: false, error: e.message }));
     child.on("exit", (code) => {
       // note: this is the systemd-run CLIENT's exit — it returns once the
@@ -643,11 +553,7 @@ const RUNNER_KEY = "_runner";
  * the run's outcome is learned lazily on a later tick (see
  * processPendingRebaselines): the agent writes last-run.json on exit.
  */
-/**
- * @param {string} name
- * @param {{firedAt: string, oneshotName?: string|null, stateFile?: string}} opts
- */
-export function recordPendingRebaseline(name, { firedAt, oneshotName = null, stateFile }) {
+export function recordPendingRebaseline(name, { firedAt, oneshotName = null, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
   const runner = state[RUNNER_KEY] || {};
@@ -668,9 +574,6 @@ export function recordPendingRebaseline(name, { firedAt, oneshotName = null, sta
  *     before writing (SIGKILL etc.): same as failure
  *   - an agent is still running                  → keep pending, skip
  */
-/**
- * @param {WaitOptions} [opts]
- */
 export async function processPendingRebaselines({ dir, stateFile } = {}) {
   const statePath = stateFile || defaultStateFile();
   const state = loadState(statePath);
@@ -686,7 +589,7 @@ export async function processPendingRebaselines({ dir, stateFile } = {}) {
       try {
         await refreshWaitFunctionState(name, { dir, stateFile });
       } catch (err) {
-        console.error(`[wait] pending rebaseline refresh failed for ${name}: ${err instanceof Error ? err.message : err}`);
+        console.error(`[wait] pending rebaseline refresh failed for ${name}: ${err.message}`);
       }
       if (entry.oneshotName) {
         consumeOneShot(entry.oneshotName, { dir, stateFile });
@@ -705,10 +608,6 @@ export async function processPendingRebaselines({ dir, stateFile } = {}) {
 }
 
 /** names currently owned by a detached in-flight-or-unresolved run */
-/**
- * @param {{stateFile?: string}} [opts]
- * @returns {string[]}
- */
 export function pendingRebaselineNames({ stateFile } = {}) {
   const state = loadState(stateFile || defaultStateFile());
   return Object.keys(state[RUNNER_KEY] || {});
@@ -727,13 +626,8 @@ export function pendingRebaselineNames({ stateFile } = {}) {
  *
  * returns summary array.
  */
-/**
- * @param {{dir?: string, stateFile?: string, invoke?: boolean, spawnFn?: SpawnFn, busyCheck?: boolean, forceDetached?: boolean}} [opts]
- * @returns {Promise<WaitResult[]>}
- */
 export async function runAllWaitFunctions({ dir, stateFile, invoke = true, spawnFn, busyCheck = true, forceDetached = false } = {}) {
   const names = listWaitFunctions(dir);
-  /** @type {WaitResult[]} */
   const results = [];
   for (const name of names) {
     // if an agent run is already in flight (scheduled timer run, PM
@@ -751,18 +645,16 @@ export async function runAllWaitFunctions({ dir, stateFile, invoke = true, spawn
       results.push({ name, skippedBusy: true });
       continue;
     }
-    /** @type {{fired: boolean, context: string|null, module: WaitFunctionModule}} */
     let outcome;
     // snapshot the function's pre-check state BEFORE running the check —
     // runWaitFunction persists post-fire state the moment a check fires
-    const priorState = loadState(stateFile || defaultStateFile())[name] ?? null;
+    const priorState = loadState(stateFile)[name] ?? null;
     try {
       outcome = await runWaitFunction(name, { dir, stateFile });
     } catch (err) {
-      results.push({ name, error: err instanceof Error ? err.message : String(err) });
+      results.push({ name, error: err.message });
       continue;
     }
-    /** @type {WaitResult} */
     const entry = { name, fired: outcome.fired, context: outcome.context };
     if (outcome.fired && invoke) {
       const _spawn = spawnFn || spawn;
@@ -808,14 +700,14 @@ export async function runAllWaitFunctions({ dir, stateFile, invoke = true, spawn
         child.on("exit", (code) => resolve({ exitCode: code }));
         child.on("error", (e) => resolve({ error: e.message }));
       });
-      if (entry.invoked && "exitCode" in entry.invoked && entry.invoked.exitCode === 0) {
+      if (entry.invoked && entry.invoked.exitCode === 0) {
         // re-baseline the function's state so the agent's own writes to the
         // watched thing don't re-trigger it on the next tick
         try {
           await refreshWaitFunctionState(name, { dir, stateFile });
           entry.rebaselined = true;
         } catch (err) {
-          console.error(`[wait] ${err instanceof Error ? err.message : err}`);
+          console.error(`[wait] ${err.message}`);
         }
         // one-shot: the wait is consumed after a clean run
         if (outcome.module.oneshot) {

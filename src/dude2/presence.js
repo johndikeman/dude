@@ -20,10 +20,7 @@ export const IDLE_LINES = [
   "waiting for john's next whim",
 ];
 
-/** build one presence line from the registry state.
- * @param {import('../types.js').AgentState|null|undefined} state
- * @returns {string}
- */
+/** build one presence line from the registry state. */
 export function presenceText(state) {
   const running = (state?.runs ?? []).filter((r) => r.status === "running");
   if (running.length === 0) return pick(IDLE_LINES);
@@ -32,11 +29,6 @@ export function presenceText(state) {
   return `herding ${running.length} agents (${names.slice(0, 2).join(", ")}${running.length > 2 ? ", ..." : ""})`;
 }
 
-/**
- * @template T
- * @param {T[]} arr
- * @returns {T}
- */
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)] ?? arr[0];
 }
@@ -45,7 +37,6 @@ function pick(arr) {
  * start cycling presence from the state file. returns stop().
  * client: { user: { setActivity(text, opts) } } — discord.js client or
  * an e2e stub. never throws.
- * @param {{client?: {user?: {setActivity?: (text:string, opts?:{type:number}) => unknown}|null}|null, stateFile?: string, intervalMs?: number, setIntervalFn?: typeof setInterval, clearIntervalFn?: typeof clearInterval, fsMod?: Pick<typeof fs, "readFileSync">, log?: (info:string)=>void}} [opts]
  */
 export function startPresenceCycler({
   client,
@@ -67,7 +58,7 @@ export function startPresenceCycler({
       client.user?.setActivity?.(text, { type: 0 /* Playing */ });
       log(`presence: "${text}"`);
     } catch (e) {
-      log(`presence update failed (non-fatal): ${e instanceof Error ? e.message : e}`);
+      log(`presence update failed (non-fatal): ${e?.message || e}`);
     }
   };
   apply();

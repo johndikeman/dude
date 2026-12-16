@@ -11,8 +11,7 @@
     "dude2-run": "src/dude2/run.js"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "typecheck": "tsc -p jsconfig.json --noEmit"
+    "start": "node src/index.js"
   },
   "exports": {
     ".": "./src/index.js"
@@ -25,8 +24,5 @@
     "obsidian-headless": "^0.0.14",
     "strip-ansi": "^7.2.0",
     "undici": "^8.0.2"
-  },
-  "devDependencies": {
-    "typescript": "^5.8.3"
   }
 }

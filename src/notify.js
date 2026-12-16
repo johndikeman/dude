@@ -22,10 +22,7 @@ const LAZY_SEND_TIMEOUT_MS = 15_000;
 /** hard discord message cap (2000) minus a safety margin */
 const MAX_MESSAGE_LEN = 1900;
 
-/** start-of-run notification text. context summaries are truncated to fit.
- * @param {{trigger:string, purpose?:string|null, context?:{summary?:unknown}|null}} opts
- * @returns {string}
- */
+/** start-of-run notification text. context summaries are truncated to fit. */
 export function startedMessage({ trigger, purpose, context }) {
   const bits = [];
   if (purpose) bits.push(`purpose: ${purpose}`);
@@ -34,10 +31,7 @@ export function startedMessage({ trigger, purpose, context }) {
   return msg.length > MAX_MESSAGE_LEN ? msg.slice(0, MAX_MESSAGE_LEN) : msg;
 }
 
-/** end-of-run notification text. everything truncated to fit discord's cap.
- * @param {{outcome:string, summary?:string|null, err?:unknown, sessionFile?:string|null}} opts
- * @returns {string}
- */
+/** end-of-run notification text. everything truncated to fit discord's cap. */
 export function finishedMessage({ outcome, summary, err, sessionFile }) {
   let head;
   switch (outcome) {
@@ -97,9 +91,6 @@ export function resolveNotifyChannelId(paths = {}) {
  * @param {(info: string) => void} [opts.log]
  * @returns {Promise<import('discord.js').Message | null>}
  */
-/**
- * @param {{existingClient?: import('discord.js').Client, content?: string, paths?: {configDir?: string}, log?: (info: string) => void}} [opts]
- */
 export async function sendNotify({
   existingClient,
   content,
@@ -125,12 +116,12 @@ export async function sendNotify({
   // permanent error listener: without one, a ws error emitted after the
   // `once("error")` reject fires (or after ready) crashes the whole
   // process with an unhandled 'error' event (seen live 2026-11-03).
-  client.on("error", (e) => log(`notify: client ws error (ignored): ${e instanceof Error ? e.message : e}`));
+  client.on("error", (e) => log(`notify: client ws error (ignored): ${e?.message || e}`));
   try {
     await loginWithTimeout(client, token, log);
     return await sendVia(client, channelId, content, log);
   } catch (e) {
-    log(`notify: send failed: ${e instanceof Error ? e.message : e}`);
+    log(`notify: send failed: ${e?.message || e}`);
     return null;
   } finally {
     try {
@@ -139,13 +130,7 @@ export async function sendNotify({
   }
 }
 
-/**
- * @param {import('discord.js').Client} client
- * @param {string} token
- * @param {(info:string)=>void} log
- */
 async function loginWithTimeout(client, token, log) {
-  /** @type {Promise<void>} */
   const ready = new Promise((resolve, reject) => {
     const t = setTimeout(() => {
       // destroy the client so the abandoned ws handshake can't error out
@@ -157,7 +142,7 @@ async function loginWithTimeout(client, token, log) {
       clearTimeout(t);
       resolve();
     });
-    client.once("error", (/** @type {Error} */ e) => {
+    client.once("error", (e) => {
       clearTimeout(t);
       reject(e);
     });
@@ -166,16 +151,10 @@ async function loginWithTimeout(client, token, log) {
   await ready;
 }
 
-/**
- * @param {import('discord.js').Client} client
- * @param {string} channelId
- * @param {string} content
- * @param {(info:string)=>void} log
- */
 async function sendVia(client, channelId, content, log) {
   const send = (async () => {
     const channel = await client.channels.fetch(channelId);
-    if (!channel || !("send" in channel) || typeof channel.send !== "function") {
+    if (!channel || typeof channel.send !== "function") {
       throw new Error(`channel ${channelId} not sendable`);
     }
     return channel.send(content);
@@ -186,7 +165,7 @@ async function sendVia(client, channelId, content, log) {
   try {
     return await Promise.race([send, timeout]);
   } catch (e) {
-    log(`notify: send failed: ${e instanceof Error ? e.message : e}`);
+    log(`notify: send failed: ${e?.message || e}`);
     return null;
   }
 }

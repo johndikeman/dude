@@ -14,26 +14,14 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
-/**
- * @typedef {Pick<typeof fs, "readFileSync"|"writeFileSync"|"mkdirSync"|"renameSync">} FsModule
- */
-
 /** default cap: 3 concurrent runs (design: tune empirically on the vps) */
 export const DEFAULT_MAX_CONCURRENT = 3;
 
-/**
- * @param {string} [prefix]
- * @returns {string}
- */
 export function newRunId(prefix = "run") {
   return `${prefix}-${crypto.randomBytes(4).toString("hex")}`;
 }
 
-/** read the state file; empty registry shape when missing/corrupt.
- * @param {string} file
- * @param {Pick<typeof fs, "readFileSync">} [fsMod]
- * @returns {import('../types.js').AgentState}
- */
+/** read the state file; empty registry shape when missing/corrupt. */
 export function readState(file, fsMod = fs) {
   try {
     const s = JSON.parse(fsMod.readFileSync(file, "utf8"));
@@ -43,11 +31,7 @@ export function readState(file, fsMod = fs) {
   }
 }
 
-/** write the state file atomically (tmp + rename).
- * @param {string} file
- * @param {import('../types.js').AgentState} state
- * @param {FsModule} [fsMod]
- */
+/** write the state file atomically (tmp + rename). */
 export function writeState(file, state, fsMod = fs) {
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
   const payload = JSON.stringify({ ...state, updatedAt: new Date().toISOString() }, null, 2);
@@ -56,12 +40,7 @@ export function writeState(file, state, fsMod = fs) {
   fsMod.renameSync(tmp, file);
 }
 
-/** register a new run. returns the updated state.
- * @param {string} file
- * @param {{runId:string, pid?:number|null, purpose?:string|null, model?:string|null}} run
- * @param {FsModule} [fsMod]
- * @returns {import('../types.js').AgentState}
- */
+/** register a new run. returns the updated state. */
 export function registerRun(file, { runId, pid = null, purpose = null, model = null }, fsMod = fs) {
   const state = readState(file, fsMod);
   state.runs = state.runs.filter((r) => r.runId !== runId);
@@ -77,13 +56,7 @@ export function registerRun(file, { runId, pid = null, purpose = null, model = n
   return state;
 }
 
-/** mark a run exited (kept in the file for a while; status = exit code).
- * @param {string} file
- * @param {string} runId
- * @param {number} exitCode
- * @param {FsModule} [fsMod]
- * @returns {import('../types.js').AgentState}
- */
+/** mark a run exited (kept in the file for a while; status = exit code). */
 export function markExited(file, runId, exitCode, fsMod = fs) {
   const state = readState(file, fsMod);
   const run = state.runs.find((r) => r.runId === runId);
@@ -96,12 +69,7 @@ export function markExited(file, runId, exitCode, fsMod = fs) {
   return state;
 }
 
-/** prune finished runs older than maxAgeMs so the file doesn't grow forever.
- * @param {string} file
- * @param {number} [maxAgeMs]
- * @param {FsModule} [fsMod]
- * @returns {import('../types.js').AgentState}
- */
+/** prune finished runs older than maxAgeMs so the file doesn't grow forever. */
 export function pruneFinished(file, maxAgeMs = 24 * 60 * 60 * 1000, fsMod = fs) {
   const state = readState(file, fsMod);
   const cutoff = Date.now() - maxAgeMs;
@@ -114,11 +82,7 @@ export function pruneFinished(file, maxAgeMs = 24 * 60 * 60 * 1000, fsMod = fs) 
   return state;
 }
 
-/** currently-running runs.
- * @param {string} file
- * @param {FsModule} [fsMod]
- * @returns {import('../types.js').AgentRun[]}
- */
+/** currently-running runs. */
 export function listRunning(file, fsMod = fs) {
   return readState(file, fsMod).runs.filter((r) => r.status === "running");
 }
@@ -126,10 +90,6 @@ export function listRunning(file, fsMod = fs) {
 /**
  * can the dispatcher spawn another run right now? respects the
  * concurrency cap (design default 3, env-overridable).
- * @param {string} file
- * @param {number} [maxConcurrent]
- * @param {FsModule} [fsMod]
- * @returns {boolean}
  */
 export function canSpawn(file, maxConcurrent = DEFAULT_MAX_CONCURRENT, fsMod = fs) {
   return listRunning(file, fsMod).length < maxConcurrent;

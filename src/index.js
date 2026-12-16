@@ -67,15 +67,6 @@ import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
 
-/**
- * @import {AgentSession, AgentSessionEvent} from '@earendil-works/pi-coding-agent'
- */
-
-/** @param {unknown} e */
-function errText(e) {
-  return e instanceof Error ? (e.stack || e.message) : String(e);
-}
-
 // resolve bundled pi extension entry points (provider extensions etc.) so the
 // resource loader picks them up in every session
 import { globalPiExtensionPaths } from "./agent-extensions.js";
@@ -108,14 +99,13 @@ const client = new Client({
 });
 // belt-and-suspenders: keep the long-running client's ws errors from ever
 // surfacing as unhandled events (the crash guard above also catches them)
-client.on("error", (e) => log(`discord client ws error: ${errText(e)}`));
+client.on("error", (e) => log(`discord client ws error: ${e?.message || e}`));
 
-/** @returns {{workingDir: string|undefined, configDir: string|undefined, piSessionDir: string|undefined, tasksFile: string, tasksDir: string, agentLogFile: string, logFile: string}} */
 const getPaths = () => {
-  const workingDir = /** @type {string} */ (process.env.DUDE_WORKING_DIR);
-  const configDir = /** @type {string} */ (process.env.DUDE_CONFIG_DIR);
-  const piSessionDir = /** @type {string} */ (process.env.PI_SESSION_DIR);
-  const obsidianDir = /** @type {string} */ (process.env.OBSIDIAN_DIR);
+  const workingDir = process.env.DUDE_WORKING_DIR;
+  const configDir = process.env.DUDE_CONFIG_DIR;
+  const piSessionDir = process.env.PI_SESSION_DIR;
+  const obsidianDir = process.env.OBSIDIAN_DIR;
   return {
     workingDir,
     configDir,
@@ -153,12 +143,9 @@ let emptyResponseRetries = 0; // nudges issued for the current run
 // aborts the hung session and we re-prompt it here, capped.
 let stallRetries = 0;
 let stallAbortPending = false; // watchdog fired; waiting for the abort to settle
-/** @type {object|null} */
 let lastStallDiag = null; // verbose diag payload from the most recent stall fire
-/** @type {(() => void)|null} */
 let stopStallWatchdog = null;
 // per-run event-loop delay monitor (stall diagnostics); stopped on run end
-/** @type {(() => void)|null} */
 let stopLoopMonitor = null;
 let currentRunningTask = null;
 let pausedTaskInfo = null; // Store info about paused tasks for status display
@@ -166,14 +153,11 @@ let lastRunHitQuotaLimit = false;
 
 // the live session (set by runCycle, cleared on run end) — used by the
 // SIGTERM handler to mark the session + write the resume breadcrumb
-/** @type {AgentSession|null} */
 let activeSession = null;
-/** @type {string|null} */
 let activePurpose = null;
 let interruptHandled = false;
 // wall-clock cap stop-fn for the current run (see runtime-cap.js); armed
 // in runCycle, disarmed by releaseLockAndStopCap() on run end
-/** @type {(() => boolean)|null} */
 let stopRuntimeCap = null;
 
 /** end-of-run lock release that also disarms the wall-clock cap */
@@ -227,7 +211,6 @@ function releaseLockAndStopCap() {
  * but each resume continues its own session, so work converges instead
  * of being forked. systemd gives us a grace window (TimeoutStopSec=90s).
  */
-/** @param {string} sig */
 function handleInterruptSignal(sig) {
   if (interruptHandled) return;
   interruptHandled = true;
@@ -245,7 +228,7 @@ function handleInterruptSignal(sig) {
           note: "session ended abnormally; see interrupted.json + resume oneshot",
         });
       } catch (e) {
-        log(`interrupt: session marker write failed: ${errText(e)}`);
+        log(`interrupt: session marker write failed: ${e?.message || e}`);
       }
       try {
         const f = writeResumeOneShot({
@@ -256,7 +239,7 @@ function handleInterruptSignal(sig) {
         });
         log(`interrupt: wrote resume one-shot ${f}`);
       } catch (e) {
-        log(`interrupt: resume oneshot write failed: ${errText(e)}`);
+        log(`interrupt: resume oneshot write failed: ${e?.message || e}`);
       }
       log(
         `interrupt: ${sig} during agent run; breadcrumb written (session=${bc.sessionFile ?? "?"})`,
@@ -264,7 +247,7 @@ function handleInterruptSignal(sig) {
     }
   } catch (e) {
     log(
-      `interrupt: breadcrumb handling failed: ${errText(e)}`,
+      `interrupt: breadcrumb handling failed: ${e?.stack || e?.message || e}`,
     );
   }
   releaseLock();
@@ -283,41 +266,32 @@ process.on("exit", (code) => {
   });
 });
 
-/** @returns {string} */
 function getDiscordSessionMapPath() {
-  return path.join(/** @type {string} */ (getPaths().configDir), "discord-message-sessions.json");
+  return path.join(getPaths().configDir, "discord-message-sessions.json");
 }
 
-/** @returns {Record<string, {sessionFile: string, timestamp: string}>} */
 function loadDiscordSessionMap() {
   const file = getDiscordSessionMapPath();
   if (fs.existsSync(file)) {
     try {
       return JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (e) {
-      log(`error loading discord session map: ${errText(e)}`);
+      log(`error loading discord session map: ${e.message}`);
     }
   }
   return {};
 }
 
-/** @param {Record<string, {sessionFile: string, timestamp: string}>} map */
 function saveDiscordSessionMap(map) {
   try {
     fs.writeFileSync(getDiscordSessionMapPath(), JSON.stringify(map, null, 2));
   } catch (e) {
-    log(`error saving discord session map: ${errText(e)}`);
+    log(`error saving discord session map: ${e.message}`);
   }
 }
 
-/**
- * @param {Record<string, {sessionFile: string, timestamp: string}>} map
- * @param {number} [maxAgeDays]
- * @returns {Record<string, {sessionFile: string, timestamp: string}>}
- */
 function cleanupOldDiscordSessionEntries(map, maxAgeDays = 30) {
   const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
-  /** @type {Record<string, {sessionFile: string, timestamp: string}>} */
   const cleaned = {};
   for (const [key, value] of Object.entries(map)) {
     if (value.timestamp && new Date(value.timestamp).getTime() > cutoff) {
@@ -332,7 +306,7 @@ function cleanupOldDiscordSessionEntries(map, maxAgeDays = 30) {
 attachStatusReady(client, log);
 
 client.once("ready", async () => {
-  log(`Logged in as ${client.user?.tag}!`);
+  log(`Logged in as ${client.user.tag}!`);
   log(`Current working directory: ${getPaths().workingDir}`);
 });
 
@@ -345,7 +319,7 @@ client.on("messageCreate", async (message) => {
     // a leaked lock with an alive discord-service pid blocks every other
     // trigger until the 6h age-stale takeover (seen 2026-09-28).
     releaseLockAndStopCap();
-    log(`error handling message ${message.id}: ${errText(e)}`);
+    log(`error handling message ${message.id}: ${e?.stack || e?.message || e}`);
   }
 });
 
@@ -355,9 +329,6 @@ client.on("messageCreate", async (message) => {
  * such a run starts and finishes. both helpers are fire-and-forget: a
  * discord hiccup must never delay or crash the run (see notify.js).
  */
-/**
- * @param {{trigger: string, purpose?: string|null, context?: string|null}} opts
- */
 async function notifyRunStart({ trigger, purpose, context }) {
   try {
     // scheduled runs hold a persistent presence client (acquireScheduledPresence
@@ -366,18 +337,15 @@ async function notifyRunStart({ trigger, purpose, context }) {
     // client inside the discord service, or a throwaway in one-shot runs.
     await sendNotify({
       existingClient: (await acquireScheduledPresence({ log }).catch(() => null))?.client || getScheduledPresenceClient() || client,
-      content: startedMessage({ trigger, purpose, context: context ? { summary: context } : null }),
+      content: startedMessage({ trigger, purpose, context }),
       paths: getPaths(),
       log,
     });
   } catch (e) {
-    log(`notify: start ping failed: ${errText(e)}`);
+    log(`notify: start ping failed: ${e?.message || e}`);
   }
 }
 
-/**
- * @param {{outcome: string, summary?: string, err?: unknown, sessionFile?: string|undefined}} opts
- */
 async function notifyRunFinish({ outcome, summary, err, sessionFile }) {
   try {
     const msg = await sendNotify({
@@ -396,13 +364,13 @@ async function notifyRunFinish({ outcome, summary, err, sessionFile }) {
       saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
     }
   } catch (e) {
-    log(`notify: finish ping failed: ${errText(e)}`);
+    log(`notify: finish ping failed: ${e?.message || e}`);
   }
 }
 
 /** this triggers a one-off run of the agent, separate from the periodic cron job
  * 
- @param {import('discord.js').Message} message - the discord message that triggered the agent run */
+ @param {OmitPartialGroupDMChannel<Message<boolean>>} message - the discord message that triggered the agent run */
 async function handleMessage(message) {
   // Ignore bot messages
   if (message.author.bot) return;
@@ -422,7 +390,7 @@ async function handleMessage(message) {
     : null;
 
   // or if user directly tagged the bot (works in DMs too)
-  const taggedBotDirectly = message.mentions.has(client.user?.id ?? "");
+  const taggedBotDirectly = message.mentions.has(client.user.id);
 
   // only a reply to THIS bot counts. the old `author.bot` check fired on
   // replies to dude2 (or any other bot) in shared channels, so dude1 kept
@@ -444,7 +412,6 @@ async function handleMessage(message) {
     return;
   }
 
-  /** @type {string|null} */
   let sessionFileToResume = null;
   if (repliedToBot && referencedMessage) {
     const map = loadDiscordSessionMap();
@@ -460,15 +427,13 @@ async function handleMessage(message) {
   }
 
   runCycle(message, sessionFileToResume).catch((e) =>
-    log(`runCycle: failed: ${errText(e)}`),
+    log(`runCycle: failed: ${e?.stack || e?.message || e}`),
   );
 }
 
 /** this triggers a one-off run of the agent, separate from the periodic cron job
  * @import {OmitPartialGroupDMChannel, Message} from 'discord.js'
- @param {import('discord.js').Message|null} [message] - the discord message that triggered the agent run
- * @param {string|null} [sessionFileToResume]
- */
+ @param {OmitPartialGroupDMChannel<Message<boolean>>} message - the discord message that triggered the agent run */
 async function runCycle(message = null, sessionFileToResume = null) {
   isRunning = true;
   emptyResponseRetries = 0;
@@ -552,12 +517,11 @@ async function runCycle(message = null, sessionFileToResume = null) {
   let resumeInfo = null;
   if (wantResume) {
     const bc = readBreadcrumb({ configDir: paths.configDir });
-    const resumeSessionFile = bc?.sessionFile;
-    if (resumeSessionFile && fs.existsSync(resumeSessionFile)) {
-      sessionFileToResume = resumeSessionFile;
+    if (bc?.sessionFile && fs.existsSync(bc.sessionFile)) {
+      sessionFileToResume = bc.sessionFile;
       resumeInfo = bc;
       log(
-        `runCycle: resuming interrupted run from ${resumeSessionFile} (killed at ${bc?.ts})`,
+        `runCycle: resuming interrupted run from ${bc.sessionFile} (killed at ${bc.ts})`,
       );
     } else {
       log(
@@ -586,26 +550,25 @@ async function runCycle(message = null, sessionFileToResume = null) {
   // this, main-agent runs (discord one-offs, scheduled cycles) had no web
   // tools at all — research questions silently fell back to model knowledge
   // (see 2026-10-27 colibri/solar sessions: "no web access this run").
-  const defaultSkillPaths = resolveDefaultSkillPaths(/** @type {string} */ (process.env.PI_SKILLS));
+  const defaultSkillPaths = resolveDefaultSkillPaths(process.env.PI_SKILLS);
 
-  /** @type {import('./types.js').Purpose|null} */
   let purpose = null;
   if (purposeName) {
     purpose = await loadPurpose(purposeName);
-    if (!purpose) throw new Error(`purpose "${purposeName}" could not be loaded`);
     // skill paths may be bare names resolved against the packaged skills dir
-    const skillsDir = process.env.PI_SKILLS;
-    if (skillsDir) {
-      purpose.skillPaths = (purpose.skillPaths ?? []).map((p) =>
-        p.startsWith("/") ? p : `${skillsDir.replace(/\/$/, "")}/${p}`,
+    if (process.env.PI_SKILLS) {
+      purpose.skillPaths = purpose.skillPaths.map((p) =>
+        p.startsWith("/")
+          ? p
+          : `${process.env.PI_SKILLS.replace(/\/$/, "")}/${p}`,
       );
     }
     log(
-      `runCycle: loaded purpose "${purposeName}" (${(purpose.skillPaths ?? []).length} extra skills)${context ? " with wait-runner context" : ""}`,
+      `runCycle: loaded purpose "${purposeName}" (${purpose.skillPaths.length} extra skills)${context ? " with wait-runner context" : ""}`,
     );
   }
 
-  const prompt = buildAgentPrompt({ paths: /** @type {import('./types.js').PromptPaths} */ (paths), purpose, context, message });
+  const prompt = buildAgentPrompt({ paths, purpose, context, message });
 
   let lastAssistantMessage = "";
 
@@ -641,17 +604,15 @@ async function runCycle(message = null, sessionFileToResume = null) {
   }
   log(`runCycle: model resolved: ${model.id} (${model.provider})`);
 
-  /** @type {string[]} */
-  const additionalExtensionPaths = ADDITIONAL_EXTENSION_PATHS.filter((p) => p !== null);
   const resourceLoader = new DefaultResourceLoader({
     cwd,
     agentDir: paths.configDir,
     appendSystemPromptOverride: (base) => [...base, prompt],
     // load npm-packaged pi extensions (gemini batch provider, etc.)
-    additionalExtensionPaths,
+    additionalExtensionPaths: ADDITIONAL_EXTENSION_PATHS,
     // skills pulled into the session: packaged defaults for every run,
     // plus purpose-specific extras on top
-    ...(defaultSkillPaths.length || (purpose?.skillPaths?.length ?? 0)
+    ...(defaultSkillPaths.length || (purpose && purpose.skillPaths.length)
       ? {
           additionalSkillPaths: [
             ...defaultSkillPaths,
@@ -708,9 +669,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
   // event loop blocked?) died with the crashed process. record them
   // per-run so every watchdog diag/fire line answers those questions
   // from the persistent log alone.
-  /** @type {Record<string, number>} */
   const eventCounts = {};
-  /** @type {string|null} */
   let lastEventAt = null;
   const loopDelay = monitorEventLoopDelay({ resolution: 200 });
   loopDelay.enable();
@@ -742,10 +701,10 @@ async function runCycle(message = null, sessionFileToResume = null) {
       );
       try {
         session.abort().catch((e) => {
-          log(`stall abort failed: ${errText(e)}`);
+          log(`stall abort failed: ${e?.stack || e?.message || e}`);
         });
       } catch (e) {
-        log(`stall abort threw: ${errText(e)}`);
+        log(`stall abort threw: ${e?.stack || e?.message || e}`);
       }
     },
   });
@@ -761,12 +720,11 @@ async function runCycle(message = null, sessionFileToResume = null) {
   const loopDetector = createToolLoopDetector();
   let loopSteerIssued = false; // break-the-loop message injected
   let loopAborted = false; // session aborted due to persistent loop
-  /** @type {string|null} */
   let loopSignature = null;
   let loopRepeats = 0;
 
   // https://github.com/earendil-works/pi/blob/74786a748f5314cc2127ebbcfa2d732e9b8433f5/packages/coding-agent/src/core/agent-session.ts#L143
-  session.subscribe(async (/** @type {AgentSessionEvent} */ event) => {
+  session.subscribe(async (event) => {
     // per-run event census for stall diagnostics (see stallDiagnostics)
     eventCounts[event.type] = (eventCounts[event.type] ?? 0) + 1;
     lastEventAt = new Date().toISOString();
@@ -813,7 +771,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
               `tool loop detected: ${signature} x${repeats}; steering break-the-loop nudge`,
             );
             session.steer(loopBreakPrompt(signature, repeats)).catch((e) => {
-              log(`loop-break steer failed: ${errText(e)}`);
+              log(`loop-break steer failed: ${e?.stack || e?.message || e}`);
             });
           } else if (repeats >= LOOP_THRESHOLD + LOOP_BREAK_GRACE) {
             loopAborted = true;
@@ -824,16 +782,16 @@ async function runCycle(message = null, sessionFileToResume = null) {
               `tool loop persists after nudge (${signature} x${repeats}); aborting session`,
             );
             session.abort().catch((e) => {
-              log(`loop-breaker abort failed: ${errText(e)}`);
+              log(`loop-breaker abort failed: ${e?.stack || e?.message || e}`);
             });
           }
         } catch (e) {
-          log(`loop detector error: ${errText(e)}`);
+          log(`loop detector error: ${e?.stack || e?.message || e}`);
         }
         break;
       }
       case "agent_settled": {
-        lastAssistantMessage = session.getLastAssistantText() ?? "";
+        lastAssistantMessage = session.getLastAssistantText();
         const err = session.modelRuntime.getError();
 
         // loop breaker terminated the run; report and bail out before the
@@ -851,7 +809,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             if (session.sessionFile) {
               const map = loadDiscordSessionMap();
               map[reply.id] = {
-                sessionFile: session.sessionFile ?? undefined,
+                sessionFile: session.sessionFile,
                 timestamp: new Date().toISOString(),
               };
               saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
@@ -863,7 +821,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
                 loopSignature ?? "(unknown)",
                 loopRepeats || LOOP_THRESHOLD,
               ),
-              sessionFile: session.sessionFile ?? undefined,
+              sessionFile: session.sessionFile,
             });
           }
           break;
@@ -883,7 +841,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             `stall recovery: re-prompting session to continue (stall nudge ${stallRetries}/${maxStallRetries()})`,
           );
           session.prompt(stallNudgePrompt(stallRetries, lastStallDiag || {})).catch((e) => {
-            log(`stall nudge prompt failed: ${errText(e)}`);
+            log(`stall nudge prompt failed: ${e?.stack || e?.message || e}`);
             isRunning = false;
             releaseLockAndStopCap();
             stopTyping?.();
@@ -907,7 +865,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             `empty model response (settled with no output); nudging session to continue (${emptyResponseRetries}/${MAX_EMPTY_RESPONSE_RETRIES})`,
           );
           session.prompt(nudgePrompt(emptyResponseRetries)).catch((e) => {
-            log(`nudge prompt failed: ${errText(e)}`);
+            log(`nudge prompt failed: ${e?.stack || e?.message || e}`);
             isRunning = false;
             releaseLockAndStopCap();
             stopTyping?.();
@@ -933,7 +891,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             if (session.sessionFile) {
               const map = loadDiscordSessionMap();
               map[reply.id] = {
-                sessionFile: session.sessionFile ?? undefined,
+                sessionFile: session.sessionFile,
                 timestamp: new Date().toISOString(),
               };
               saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
@@ -955,7 +913,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             if (session.sessionFile) {
               const map = loadDiscordSessionMap();
               map[reply.id] = {
-                sessionFile: session.sessionFile ?? undefined,
+                sessionFile: session.sessionFile,
                 timestamp: new Date().toISOString(),
               };
               saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
@@ -972,7 +930,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
             outcome: lastRunHitQuotaLimit ? "failed" : "ok",
             summary: lastAssistantMessage || undefined,
             err: err || undefined,
-            sessionFile: session.sessionFile ?? undefined,
+            sessionFile: session.sessionFile,
           });
         }
         break;
@@ -1004,7 +962,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
           if (session.sessionFile) {
             const map = loadDiscordSessionMap();
             map[reply.id] = {
-              sessionFile: session.sessionFile ?? undefined,
+              sessionFile: session.sessionFile,
               timestamp: new Date().toISOString(),
             };
             saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
@@ -1016,7 +974,7 @@ async function runCycle(message = null, sessionFileToResume = null) {
           void notifyRunFinish({
             outcome: "failed",
             err: finalError,
-            sessionFile: session.sessionFile ?? undefined,
+            sessionFile: session.sessionFile,
           });
         }
         break;
@@ -1035,15 +993,15 @@ async function runCycle(message = null, sessionFileToResume = null) {
     stopTyping?.();
     isRunning = false;
     releaseLockAndStopCap();
-    log(`runCycle: prompt failed: ${errText(e)}`);
+    log(`runCycle: prompt failed: ${e?.stack || e?.message || e}`);
     if (message) {
       const reply = await message.reply(
-        `agent failed to start: ${errText(e)}`,
+        `agent failed to start: ${e?.message || e}`,
       );
       if (session.sessionFile) {
         const map = loadDiscordSessionMap();
         map[reply.id] = {
-          sessionFile: session.sessionFile ?? undefined,
+          sessionFile: session.sessionFile,
           timestamp: new Date().toISOString(),
         };
         saveDiscordSessionMap(cleanupOldDiscordSessionEntries(map));
@@ -1054,8 +1012,8 @@ async function runCycle(message = null, sessionFileToResume = null) {
     } else {
       void notifyRunFinish({
         outcome: "failed",
-        err: errText(e),
-        sessionFile: session?.sessionFile ?? undefined,
+        err: e?.message || e,
+        sessionFile: session?.sessionFile,
       });
     }
   });
@@ -1070,13 +1028,13 @@ if (isOneShot) {
   log("Starting one-off scheduled agent cycle...");
   runCycle().catch((e) => {
     releaseLockAndStopCap();
-    log(`runCycle: failed: ${errText(e)}`);
+    log(`runCycle: failed: ${e?.stack || e?.message || e}`);
     // one-shot runs are non-discord-triggered: john asked for a discord
     // ping on start + finish, so a setup throw (before the session exists
     // and the session-event finish pings can fire) must surface here too.
     void notifyRunFinish({
       outcome: "failed",
-      err: errText(e),
+      err: e?.message || e,
     });
   });
 } else if (process.env.DISCORD_TOKEN) {
@@ -1087,6 +1045,6 @@ if (isOneShot) {
   );
   runCycle().catch((e) => {
     releaseLockAndStopCap();
-    log(`runCycle: failed: ${errText(e)}`);
+    log(`runCycle: failed: ${e?.stack || e?.message || e}`);
   });
 }
