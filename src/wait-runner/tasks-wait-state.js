@@ -41,8 +41,12 @@ function defaultTasksFile() {
 }
 
 // self-contained copy of ai-tasks.js's checklistHash
+/**
+ * @param {string} content
+ * @returns {string}
+ */
 function checklistHash(content) {
-  const lines = content.split("\n").filter((l) => /^\s*- \[[ xX]\]/.test(l));
+  const lines = content.split("\n").filter((/** @type {string} */ l) => /^\s*- \[[ xX]\]/.test(l));
   return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
@@ -101,8 +105,13 @@ export function syncAllIndexWaitState({ stateFile = defaultStateFile() } = {}) {
   });
 }
 
-/** write a hash into the given slot (default `ai-tasks`) of wait-state.json, preserving other keys */
+/** write a hash into the given slot (default `ai-tasks`) of wait-state.json, preserving other keys
+ * @param {string} hash
+ * @param {string} [stateFile]
+ * @param {string} [key]
+ */
 export function writeTasksHash(hash, stateFile = defaultStateFile(), key = "ai-tasks") {
+  /** @type {Record<string, unknown>} */
   let state = {};
   try {
     state = JSON.parse(fs.readFileSync(stateFile, "utf8"));

@@ -47,11 +47,20 @@ import {
 import { buildRunInvocation } from "./run-executor.js";
 import { startPresenceCycler } from "./presence.js";
 
+/**
+ * @typedef {import('node:child_process').ChildProcess & {finished?: boolean}} SpawnedChild
+ * @typedef {{sendReply: (args: {channelId:string, text:string, runId?:string}) => unknown}} Gateway
+ */
+
 const cfg = loadConfig();
 assertIsolation(cfg);
 
 /** single log line with a source tag, to file + stdout (sourced logging,
- * phase-1 form; full jsonl/logging system is phase 4) */
+ * phase-1 form; full jsonl/logging system is phase 4)
+ * @param {import('../types.js').DudeConfig} cfg2
+ * @param {string} source
+ * @param {string} msg
+ */
 export function logLine(cfg2, source, msg) {
   const line = `[${new Date().toISOString()}] [${source}] ${msg}`;
   console.log(line);
@@ -63,12 +72,15 @@ export function logLine(cfg2, source, msg) {
   }
 }
 
+/** @param {string} source @param {string} msg */
 const log = (source, msg) => logLine(cfg, source, msg);
 
 /**
  * ingest a raw discord message object into the queue. exported for the
  * gateway + e2e. discord replies in a run's thread map back to that
  * runId (us2.1); everything else is a fresh prompt.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{channelId:string, content:string, messageId:string, threadToRun?:Record<string,string>}} input
  */
 export function ingestDiscordMessage(db, { channelId, content, messageId, threadToRun = {} }) {
   const existingRun = threadToRun[channelId] ?? null;
@@ -87,13 +99,15 @@ export function ingestDiscordMessage(db, { channelId, content, messageId, thread
  * ingest a file drop (v1 pending-stage.json pattern): {"project": "...",
  * "stage": "..."} or a freeform {context, purpose} object. the file is
  * consumed (deleted) after ingest.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} filePath
  */
 export function ingestFileDrop(db, filePath) {
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (e) {
-    log("dispatcher", `file drop ${filePath} unreadable: ${e?.message || e}`);
+    log("dispatcher", `file drop ${filePath} unreadable: ${e instanceof Error ? e.message : e}`);
     return null;
   }
   const entry = {
@@ -114,17 +128,22 @@ export function ingestFileDrop(db, filePath) {
 /**
  * the dispatcher core. wires queue -> registry -> spawn, with injectable
  * gateway + spawner so e2e runs it against mocks.
+ * @param {{config?: import('../types.js').DudeConfig, db: import('node:sqlite').DatabaseSync, spawnRunImpl?: ((inv: import('../types.js').RunInvocation, meta?: {runId:string, entry:import('../types.js').QueueEntry}) => SpawnedChild|null) | null, gateway?: Gateway|null}} opts
  */
 export function createDispatcher({
   config = cfg,
   db,
-  spawnRunImpl = spawnRun,
+  spawnRunImpl = null,
   gateway = null, // { sendReply({channelId, text}) } when discord is wired
-} = {}) {
+}) {
+  /** @type {Record<string,string>} */
   const threadToRun = {}; // channelId -> runId (us2.1 mapping)
+  /** @type {Record<string,{runId:string, child:SpawnedChild}>} */
   const runsByQueue = {}; // queueId -> {runId, child}
+  /** @type {Record<string,string>} */
   const channelByRun = {}; // runId -> channelId (reply forwarding)
 
+  /** @param {import('../types.js').QueueEntry} entry */
   function spawnRun(entry) {
     const runId = entry.runId || newRunId();
     if (!canSpawn(config.agentsStateFile, config.maxConcurrentRuns)) {
@@ -139,7 +158,7 @@ export function createDispatcher({
     });
     const inv = buildRunInvocation(config, { ...entry, runId });
     log("dispatcher", `dispatching queue #${entry.id} as run ${runId} (${inv.args.join(" ")})`);
-    const child = spawnRunImpl(inv, { runId, entry });
+    const child = (spawnRunImpl ?? spawnRunModule)(inv, { runId, entry });
     if (child == null) return null;
     runsByQueue[entry.id] = { runId, child };
     // discord prompt inputs remember their channel so replies re-prompt
@@ -207,7 +226,7 @@ export function createDispatcher({
         }
         fs.unlinkSync(full);
       } catch (e) {
-        log("dispatcher", `reply file ${f} unreadable: ${e?.message || e}`);
+        log("dispatcher", `reply file ${f} unreadable: ${e instanceof Error ? e.message : e}`);
       }
     }
   }
@@ -218,6 +237,7 @@ export function createDispatcher({
     reapReplies,
     spawnRun,
     threadToRun,
+    /** @param {{channelId:string, content:string, messageId:string}} msg */
     ingestDiscordMessage: (msg) => {
       // us2.1: a reply in a channel that maps to a live run is a callback
       // to THAT run, not a new prompt
@@ -227,12 +247,17 @@ export function createDispatcher({
         threadToRun: existingRun ? { [msg.channelId]: existingRun } : {},
       });
     },
+    /** @param {string} f */
     ingestFileDrop: (f) => ingestFileDrop(db, f),
   };
 }
 
-/** the real spawner: detached child per run (cgroup caps land in phase 1 nix). */
-export function spawnRun(inv) {
+/** the real spawner: detached child per run (cgroup caps land in phase 1 nix).
+ * @param {import('../types.js').RunInvocation} inv
+ * @param {unknown} [_meta]
+ * @returns {SpawnedChild}
+ */
+export function spawnRunModule(inv, _meta = null) {
   const child = spawn(inv.cmd, inv.args, {
     env: inv.env,
     stdio: "ignore",
@@ -241,6 +266,8 @@ export function spawnRun(inv) {
   child.unref?.();
   return child;
 }
+
+export { spawnRunModule as spawnRun };
 
 // ---- CLI entry -----------------------------------------------------------
 
@@ -261,6 +288,7 @@ if (isMain) {
     try {
       const { createGateway } = await import("./discord-gateway.js");
       const gw = await createGateway(cfg, {
+        /** @param {{channelId:string, content:string, messageId:string}} msg */
         onMessage: (msg) => {
           // us2.1: a reply inside a run's thread re-prompts that same run
           const existingRun = latestRunForChannel(db, msg.channelId);
@@ -276,7 +304,7 @@ if (isMain) {
       log("dispatcher", "discord gateway connected");
     } catch (e) {
       // graceful: presence/discord must never block dispatching
-      log("dispatcher", `discord gateway unavailable (non-fatal): ${e?.message || e}`);
+      log("dispatcher", `discord gateway unavailable (non-fatal): ${e instanceof Error ? e.message : e}`);
     }
   }
 

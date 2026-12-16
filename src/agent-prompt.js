@@ -29,6 +29,9 @@ function renderDiscordMessage(message) {
     : `\n you're being invoked as a one-off through discord, user message is:\n${message.content}`;
 }
 
+/**
+ * @param {{paths: import('./types.js').PromptPaths, purpose: import('./types.js').Purpose|null, context: string|null, message: {content:string, author?:{tag?:string, username?:string}|null}|null, now: Date}} opts
+ */
 const FULL_TEMPLATE = ({ paths, purpose, context, message, now }) => `You are a self-improving AI agent named "dude". your source code is contained in the github repository johndikeman/dude
 Current date: ${now.toLocaleString("en-US")}
 Your goal is to implement the tasks/goals laid out for you in ${paths.tasksFile}. 
@@ -66,6 +69,9 @@ ${context ? "\n## wait-runner context (why you were invoked now)\n" + context : 
 ${renderDiscordMessage(message)}
 `;
 
+/**
+ * @param {{paths: import('./types.js').PromptPaths, purpose: import('./types.js').Purpose|null, context: string|null, message: {content:string, author?:{tag?:string, username?:string}|null}|null, now: Date}} opts
+ */
 const TRIMMED_TEMPLATE = ({ paths, purpose, context, message, now }) => `You are dude, a coding agent (source code: github repository johndikeman/dude).
 Current date: ${now.toLocaleString("en-US")}
 This is a special-purpose run: your full attention goes to the purpose below.
@@ -81,8 +87,8 @@ use lowercase writing and a semi-informal tone.
 discord note: your final reply is relayed to discord (2000 char hard cap) — keep it under that; put long content in the vault and reply with a compact version + pointer.
 obsidian markdown tip: never wrap text in bare angle brackets (like <this>) in vault files — obsidian renders them as html tags and eats your content. use backticks or quotes instead.
 
-## purpose: ${purpose.name}
-${purpose.prompt}
+## purpose: ${purpose?.name}
+${purpose?.prompt}
 ${context ? "\n## wait-runner context (why you were invoked now)\n" + context : ""}
 ${renderDiscordMessage(message)}
 `;
@@ -90,10 +96,10 @@ ${renderDiscordMessage(message)}
 /**
  * build the agent prompt for a cycle.
  * @param {object} opts
- * @param {{tasksFile:string, workingDir:string, piSessionDir:string}} opts.paths
- * @param {{name:string, prompt:string, trimBasePrompt?:boolean}|null} [opts.purpose]
+ * @param {import('./types.js').PromptPaths} opts.paths
+ * @param {import('./types.js').Purpose|null} [opts.purpose]
  * @param {string|null} [opts.context]   wait-runner context text
- * @param {{content:string}|null} [opts.message]  discord one-off message
+ * @param {{content:string, author?:{tag?:string, username?:string}|null}|null} [opts.message]  discord one-off message
  * @param {Date} [opts.now]
  */
 export function buildAgentPrompt({ paths, purpose = null, context = null, message = null, now = new Date() }) {

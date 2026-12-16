@@ -13,6 +13,10 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
  * create a logged-in client that calls onMessage({channelId, content,
  * messageId}) for every relevant message. returns { client, close() }.
  */
+/**
+ * @param {import('../types.js').DudeConfig} cfg
+ * @param {{onMessage?: (info: {channelId: string, content: string, messageId: string}) => void}} [opts]
+ */
 export async function createGateway(cfg, { onMessage } = {}) {
   const client = new Client({
     intents: [
@@ -24,6 +28,7 @@ export async function createGateway(cfg, { onMessage } = {}) {
   });
   client.on("error", () => {}); // crash guard lives at process level
 
+  /** @type {{channelId: string, content: string, messageId: string}[]} */
   const messages = [];
   client.on("messageCreate", (message) => {
     if (message.author?.bot) return;
@@ -36,14 +41,20 @@ export async function createGateway(cfg, { onMessage } = {}) {
     onMessage?.(info);
   });
 
+  if (!cfg.discordToken) throw new Error("discord token not configured");
   await client.login(cfg.discordToken);
   return {
     client,
     /** recorded messages (e2e/stub use) */
     messages,
-    /** send a reply into a channel/thread on behalf of a run */
+    /** send a reply into a channel/thread on behalf of a run
+     * @param {{channelId:string, text:string}} args
+     */
     sendReply: async ({ channelId, text }) => {
       const channel = await client.channels.fetch(channelId);
+      if (!channel || !("send" in channel) || typeof channel.send !== "function") {
+        throw new Error(`channel ${channelId} is not sendable`);
+      }
       await channel.send(text);
     },
     close: () => client.destroy(),

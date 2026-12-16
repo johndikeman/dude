@@ -18,14 +18,15 @@ import path from "path";
 
 /**
  * build (cmd, env, opts) for spawning one run.
- * @param {object} cfg  dude2 config (loadConfig())
- * @param {object} entry claimed queue entry {id, source, type, context, runId}
- * @param {object} [opts] { runImplPath: string|null }
+ * @param {import('../types.js').DudeConfig} cfg  dude2 config (loadConfig())
+ * @param {import('../types.js').QueueEntry} entry claimed queue entry {id, source, type, context, runId}
+ * @param {{runImplPath?: string|null}} [opts]
+ * @returns {import('../types.js').RunInvocation}
  */
 export function buildRunInvocation(cfg, entry, opts = {}) {
   const impl = opts.runImplPath ?? cfg.runImpl ?? defaultV1AgentPath();
   const purpose = entry.type === "purpose" ? purposeFromEntry(entry) : null;
-  const runSessionDir = path.join(cfg.sessionDir, entry.runId);
+  const runSessionDir = path.join(cfg.sessionDir, entry.runId ?? "unassigned");
 
   const args = ["--once"];
   if (purpose) args.push("--purpose", purpose);
@@ -43,18 +44,19 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     DUDE_FALLBACK_MODEL_PROVIDER: cfg.fallbackModelProvider,
     DUDE_MAX_RUNTIME_MS: String(cfg.maxRuntimeMs),
     // dude2 markers the run can see for its own bookkeeping
-    DUDE2_RUN_ID: entry.runId,
+    DUDE2_RUN_ID: entry.runId ?? "",
     DUDE2_QUEUE_ID: String(entry.id),
     DUDE2_CONFIG_DIR: cfg.configDir,
     DUDE2_SESSION_DIR: cfg.sessionDir,
+    DUDE_LAST_RUN_FILE: path.join(cfg.configDir, "last-run.json"),
   };
-  // last-run file must also be per-config-dir (v1 default is $DUDE_CONFIG_DIR
-  // so this is already implied, but pin it explicitly for clarity)
-  env.DUDE_LAST_RUN_FILE = path.join(cfg.configDir, "last-run.json");
-
   return { cmd: process.execPath, args: [impl, ...args], env, runSessionDir, purpose };
 }
 
+/**
+ * @param {import('../types.js').QueueEntry} entry
+ * @returns {string|null}
+ */
 function purposeFromEntry(entry) {
   // queue entries may carry an explicit purpose marker in context lines
   // ("purpose: <name>") or use entry.runId-prefixed naming; default to the
@@ -63,7 +65,9 @@ function purposeFromEntry(entry) {
   return m ? m[1] : null;
 }
 
-/** resolve the bundled v1 dude-agent entry script (same package). */
+/** resolve the bundled v1 dude-agent entry script (same package).
+ * @returns {string}
+ */
 export function defaultV1AgentPath() {
   // src/dude2/run-executor.js -> package root/src/index.js
   return new URL("../index.js", import.meta.url).pathname;
@@ -73,7 +77,10 @@ export function defaultV1AgentPath() {
  * is this process's run finished? reads the run result file the v1 agent
  * writes on exit (src/run-result.js convention) — the dispatcher polls
  * child exit directly, so this is only a helper for tests/inspection.
+ * @param {import('../types.js').DudeConfig} cfg
+ * @param {string} _runId
+ * @returns {string}
  */
-export function resultFilePath(cfg, runId) {
+export function resultFilePath(cfg, _runId) {
   return path.join(cfg.configDir, "last-run.json");
 }
