@@ -9,7 +9,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { loadConfig } from "../src/dude2/config.js";
 import { openReviewDb, syncSessions } from "../src/dude2/reviewer/store.js";
-import { createServer } from "../src/dude2/reviewer/server.js";
+import { createServer, previewItem } from "../src/dude2/reviewer/server.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixture = (name) => fs.readFileSync(path.join(here, "fixtures/reviewer", name), "utf8");
@@ -110,6 +110,13 @@ test("GET /api/sessions: revision filters", async (t) => {
   assert.deepEqual(await ids("?only=abc"), ["sess-happy"]);
   assert.deepEqual(await ids("?hash=abc"), ["sess-happy"]);
   assert.deepEqual(await ids("?before=nope"), []);
+});
+
+test("previewItem: large system prompt stays whole (no 8 KB truncation)", () => {
+  const text = "y".repeat(12000) + "\n\n<available_skills></available_skills>";
+  const item = previewItem({ id: "sp1", kind: "systemPrompt", text, truncated: false });
+  assert.equal(item.text, text);
+  assert.equal(item.truncated, false);
 });
 
 test("GET detail returns ordered preview items <= 8 KB; lazy full endpoint", async (t) => {

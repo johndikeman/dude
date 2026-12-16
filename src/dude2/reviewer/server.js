@@ -185,9 +185,17 @@ function readBody(req, limit = BODY_LIMIT) {
 
 /**
  * cap an item for the detail/list payload. keeps small fixtures intact, drops
- * full-body fields, and guarantees the serialized item stays <= 8 KB.
+ * full-body fields, and keeps the serialized item around 8 KB. system prompts
+ * are exempt: they are small and truncating them hid the skills manifest.
  */
 export function previewItem(item, limit = PREVIEW_LIMIT) {
+  if (item?.kind === "systemPrompt") {
+    const clone = JSON.parse(JSON.stringify(item));
+    delete clone.fullText;
+    delete clone.fullThinking;
+    if (typeof clone.text === "string") clone.truncated = false;
+    return clone;
+  }
   const clone = JSON.parse(JSON.stringify(item));
   delete clone.fullText;
   delete clone.fullThinking;

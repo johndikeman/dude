@@ -173,15 +173,16 @@ export function buildItems(entries) {
 
     if (kind === "systemPrompt") {
       const fullText = String(entry.data?.text ?? "");
+      // system prompts are small (~10 KB) and the skills manifest sits at the
+      // very end, so truncating here hid it from reviewers. keep them whole.
       items.push({
         id,
         kind: "systemPrompt",
         role: "system",
         ts: entry.timestamp ?? null,
         hash: entry.data?.hash ?? null,
-        text: truncatePreview(fullText, PREVIEW_LIMIT),
-        fullText: fullText.length > PREVIEW_LIMIT ? fullText : undefined,
-        truncated: fullText.length > PREVIEW_LIMIT,
+        text: fullText,
+        truncated: false,
       });
       continue;
     }

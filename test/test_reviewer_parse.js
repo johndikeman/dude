@@ -153,3 +153,20 @@ test("system prompt: persisted custom entry becomes a reviewable card", () => {
   assert.equal(sp.truncated, false);
   assert.equal(p.turns, 1, "system prompt is not a user turn");
 });
+
+test("system prompt: large prompt (skills manifest past 8 KB) is not truncated", () => {
+  const big = "x".repeat(12000) + "\n\n<available_skills></available_skills>";
+  const p = parseSession([
+    { type: "session", id: "s-big", timestamp: "2026-12-10T10:00:00.000Z", cwd: "/tmp/w" },
+    {
+      type: "custom",
+      id: "sp1",
+      customType: "dude_system_prompt",
+      timestamp: "2026-12-10T10:00:01.000Z",
+      data: { text: big, hash: "abc123def456" },
+    },
+  ]);
+  const sp = p.items.find((i) => i.kind === "systemPrompt");
+  assert.equal(sp.text, big);
+  assert.equal(sp.truncated, false);
+});
