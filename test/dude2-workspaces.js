@@ -1,6 +1,6 @@
 /**
  * workspace pool tests: atomic-style reserve/release in sqlite, dirty
- * quarantine on abnormal exits, crash reaping, task-level exclusion.
+ * quarantine on abnormal exits, crash reaping. runId is the only key.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -62,13 +62,14 @@ test("reserving the same runId twice is idempotent", (t) => {
   assert.equal(listWorkspaces(db).length, 1);
 });
 
-test("task-level reservation blocks a second live run on the same task", (t) => {
+test("distinct runIds always get distinct live slots", (t) => {
   const { pool, db } = fresh(t);
-  const a = reserveWorkspace(db, { root: pool, runId: "run-a", taskId: "parallel-play" });
-  assert.equal(a.taskId, "parallel-play");
-  const blocked = reserveWorkspace(db, { root: pool, runId: "run-b", taskId: "parallel-play" });
-  assert.equal(blocked.blocked, true);
-  assert.equal(blocked.runId, "run-a");
+  const a = reserveWorkspace(db, { root: pool, runId: "run-a" });
+  const b = reserveWorkspace(db, { root: pool, runId: "run-b" });
+  assert.notEqual(a.path, b.path);
+  assert.equal(workspaceForRun(db, "run-a").path, a.path);
+  assert.equal(workspaceForRun(db, "run-b").path, b.path);
+  assert.equal(listWorkspaces(db).filter((w) => w.state === "reserved").length, 2);
 });
 
 test("reapWorkspaces turns a dead run's reservation dirty", (t) => {

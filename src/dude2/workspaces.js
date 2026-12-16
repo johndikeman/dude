@@ -28,7 +28,6 @@ CREATE TABLE IF NOT EXISTS workspaces (
   path TEXT NOT NULL UNIQUE,
   state TEXT NOT NULL DEFAULT 'free',
   run_id TEXT,
-  task_id TEXT,
   reserved_at TEXT,
   released_at TEXT,
   last_used_at TEXT,
@@ -41,7 +40,7 @@ CREATE INDEX IF NOT EXISTS idx_workspaces_run ON workspaces(run_id);
 
 /**
  * @typedef {{ id: number, path: string, state: string, runId: string|null,
- *   taskId: string|null, reservedAt: string|null, releasedAt: string|null,
+ *   reservedAt: string|null, releasedAt: string|null,
  *   lastUsedAt: string|null, dirty: boolean, note: string|null }} Workspace
  */
 
@@ -63,7 +62,6 @@ function shape(row) {
     path: row.path,
     state: row.state,
     runId: row.run_id ?? null,
-    taskId: row.task_id ?? null,
     reservedAt: row.reserved_at ?? null,
     releasedAt: row.released_at ?? null,
     lastUsedAt: row.last_used_at ?? null,
@@ -110,19 +108,18 @@ function nextSlotPath(db, root, fsMod) {
 }
 
 /**
- * reserve a workspace for a run. returns:
- *   { id, path, reused }            — reserved
- *   { blocked: true, taskId, runId } — another live run owns the same task
- *                                     (only when taskId is provided)
+ * reserve a workspace for a run. runId is the only key: each execution gets
+ * one slot, and a slot is only ever owned by the runId that reserved it.
+ * returns { id, path, reused }.
  *
  * idempotent: reserving the same runId twice returns its existing slot.
  */
 /**
  * @param {any} db
- * @param {{ root: string, runId: string, taskId?: string|null, fsMod?: typeof fs }} opts
+ * @param {{ root: string, runId: string, fsMod?: typeof fs }} opts
  * @returns {any}
  */
-export function reserveWorkspace(db, { root, runId, taskId = null, fsMod = fs }) {
+export function reserveWorkspace(db, { root, runId, fsMod = fs }) {
   if (!root) throw new Error("reserveWorkspace: root is required");
   if (!runId) throw new Error("reserveWorkspace: runId is required");
   ensureWorkspaceTable(db);
@@ -132,19 +129,12 @@ export function reserveWorkspace(db, { root, runId, taskId = null, fsMod = fs })
     const existing = shape(db.prepare("SELECT * FROM workspaces WHERE run_id = ? AND state = 'reserved'").get(runId));
     if (existing) return { ...existing, reused: false };
 
-    if (taskId) {
-      const clash = shape(
-        db.prepare("SELECT * FROM workspaces WHERE task_id = ? AND state = 'reserved'").get(taskId),
-      );
-      if (clash) return { blocked: true, taskId, runId: clash.runId };
-    }
-
     const reusable = shape(
       db
         .prepare(
-          "SELECT * FROM workspaces WHERE state = 'free' AND dirty = 0 AND (task_id IS NULL OR task_id != ?) ORDER BY COALESCE(last_used_at, '') ASC, id ASC LIMIT 1",
+          "SELECT * FROM workspaces WHERE state = 'free' AND dirty = 0 ORDER BY COALESCE(last_used_at, '') ASC, id ASC LIMIT 1",
         )
-        .get(taskId ?? ""),
+        .get(),
     );
 
     const ts = nowIso();
@@ -153,15 +143,15 @@ export function reserveWorkspace(db, { root, runId, taskId = null, fsMod = fs })
       // the db row can outlive a manually-cleaned pool dir; recreate it
       fsMod.mkdirSync(reusable.path, { recursive: true });
       db.prepare(
-        "UPDATE workspaces SET state = 'reserved', run_id = ?, task_id = ?, reserved_at = ?, released_at = NULL, note = NULL WHERE id = ?",
-      ).run(runId, taskId, ts, reusable.id);
+        "UPDATE workspaces SET state = 'reserved', run_id = ?, reserved_at = ?, released_at = NULL, note = NULL WHERE id = ?",
+      ).run(runId, ts, reusable.id);
       row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(reusable.id);
     } else {
       const slot = nextSlotPath(db, root, fsMod);
       fsMod.mkdirSync(slot, { recursive: true });
       const res = db.prepare(
-        "INSERT INTO workspaces (path, state, run_id, task_id, reserved_at, last_used_at, dirty) VALUES (?, 'reserved', ?, ?, ?, ?, 0)",
-      ).run(slot, runId, taskId, ts, ts);
+        "INSERT INTO workspaces (path, state, run_id, reserved_at, last_used_at, dirty) VALUES (?, 'reserved', ?, ?, ?, 0)",
+      ).run(slot, runId, ts, ts);
       row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(Number(res.lastInsertRowid));
     }
     return { ...shape(row), reused: Boolean(reusable) };
