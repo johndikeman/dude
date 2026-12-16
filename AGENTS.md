@@ -133,7 +133,10 @@ on observable behavior over piles of fixture scripts.
 - queue: `$DUDE2_QUEUE_DB`; registry: `$DUDE2_AGENTS_STATE_FILE`
 - watcher: `$DUDE2_WATCH_STATE_FILE`
 - sessions: `$DUDE2_SESSION_DIR/<runId>/`
+- workspaces: `$DUDE2_WORKSPACES_DIR/<slot>` (per-run pool, reserved in queue.db)
+- cut-ins: `$DUDE2_CONFIG_DIR/api/cut-in/<runId>/` (discord follow-ups for live runs)
 
-do not clear locks while their process is alive. dispatcher concurrency does not
-make it safe to mutate the same git checkout concurrently; stage runs must use
-independent branches/worktrees where appropriate.
+do not clear locks while their process is alive. spawned runs (DUDE2_RUN_ID set)
+use a per-run agent lock; manual/v1 runs keep the global lock. dispatcher
+concurrency does not make it safe to mutate the same git checkout concurrently;
+stage runs must use independent branches/worktrees where appropriate.

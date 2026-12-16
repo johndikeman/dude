@@ -45,11 +45,25 @@ export function maxLockAgeMs(env = process.env) {
 }
 
 export function defaultLockFile() {
-  return process.env.DUDE_AGENT_LOCK_FILE ||
-    path.join(
-      process.env.DUDE_CONFIG_DIR || path.join(process.env.HOME || "/tmp", ".config/dude"),
-      "agent-lock.json",
-    );
+  if (process.env.DUDE_AGENT_LOCK_FILE) return process.env.DUDE_AGENT_LOCK_FILE;
+  // phase 1 parallel play: spawned dude2 runs (DUDE2_RUN_ID set) get a
+  // per-run lock, so distinct runs can overlap. the lock's original purpose
+  // was protecting one shared session dir + task-file edits; each run now
+  // owns its own session dir and workspace slot. manual/v1 invocations keep
+  // the old global lock.
+  const runId = process.env.DUDE2_RUN_ID;
+  if (runId) {
+    const dir = process.env.PI_SESSION_DIR ||
+      path.join(
+        process.env.DUDE_CONFIG_DIR || path.join(process.env.HOME || "/tmp", ".config/dude"),
+        "locks",
+      );
+    return path.join(dir, `agent-lock-${runId}.json`);
+  }
+  return path.join(
+    process.env.DUDE_CONFIG_DIR || path.join(process.env.HOME || "/tmp", ".config/dude"),
+    "agent-lock.json",
+  );
 }
 
 function isPidAlive(pid) {

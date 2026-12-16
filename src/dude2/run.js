@@ -28,7 +28,8 @@ const runId = process.env.DUDE2_RUN_ID || `manual-${process.pid}`;
 const sessionDir = path.join(cfg.sessionDir, runId);
 process.env.PI_SESSION_DIR = sessionDir;
 process.env.DUDE_CONFIG_DIR = cfg.configDir;
-process.env.DUDE_WORKING_DIR = cfg.workspace;
+// respect a dispatcher-reserved workspace; manual runs use the shared dir
+process.env.DUDE_WORKING_DIR = process.env.DUDE_WORKING_DIR || cfg.workspace;
 // v1 agent reads OBSIDIAN_DIR at module load — never let it be undefined
 process.env.OBSIDIAN_DIR = process.env.OBSIDIAN_DIR || cfg.obsidianDir;
 
@@ -40,7 +41,7 @@ const args = [...process.argv.slice(2)];
 // dir IS the workspace (DUDE_WORKING_DIR). best-effort: a settings
 // write failure must never block the run.
 try {
-  const file = writeCompactionSettings(cfg, cfg.workspace);
+  const file = writeCompactionSettings(cfg, process.env.DUDE_WORKING_DIR || cfg.workspace);
   console.log(`[dude2-run ${runId}] compaction settings -> ${file}`);
 } catch (e) {
   console.error(`[dude2-run ${runId}] compaction settings write failed (non-fatal): ${e?.message || e}`);

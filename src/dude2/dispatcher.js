@@ -62,6 +62,8 @@ import { sessionIdFromPath } from "./reviewer/parse.js";
 import { startPresenceCycler } from "./presence.js";
 import { pollWatchFiles } from "./file-watcher.js";
 import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
+import { reserveWorkspace, releaseWorkspace, reapWorkspaces } from "./workspaces.js";
+import { fileCutIn } from "./cut-in-extension.js";
 import {
   openLogIndex,
   appendEntry,
@@ -210,6 +212,42 @@ export function ingestDiscordMessage(db, {
     dedupeKey: dedupeKeyFor("discord", messageId),
   };
   return enqueue(db, entry);
+}
+
+/**
+ * route an inbound discord message. a reply in an ACTIVE run's thread is a
+ * cut-in (delivered at the next llm boundary by the run's extension), never
+ * a queued callback — that would race the live session. a finished/dead run
+ * falls back to today's resume-in-thread behavior.
+ *
+ * exported for the real gateway; pure db/fs + registry so it is testable.
+ */
+export function routeDiscordMessage({ config, db, msg }) {
+  const existingRun = msg.channelId ? latestRunForChannel(db, msg.channelId) : null;
+  const live = existingRun
+    ? listRunning(config.agentsStateFile).some((r) => r.runId === existingRun)
+    : false;
+
+  const command = /^\s*(?:dude[ ,:]+)?(stop|abort|cancel)\s*$/i.exec(msg.content ?? "");
+  if (live && (msg.content || command)) {
+    const file = fileCutIn(config.configDir, {
+      runId: existingRun,
+      kind: command ? "stop" : "message",
+      text: command ? null : msg.content,
+      opId: msg.messageId ?? null,
+      author: msg.author ?? null,
+    });
+    log("dispatcher", `cut-in queued for live run ${existingRun} (${command ? "stop" : "message"}: ${file})`);
+    return { cutIn: true, runId: existingRun, file };
+  }
+
+  return {
+    cutIn: false,
+    ...ingestDiscordMessage(db, {
+      ...msg,
+      threadToRun: existingRun ? { [msg.channelId]: existingRun } : {},
+    }),
+  };
 }
 
 /**
@@ -397,6 +435,21 @@ export function createDispatcher({
       log("dispatcher", `concurrency cap (${config.maxConcurrentRuns}) reached; requeueing #${entry.id}`);
       return null;
     }
+    // phase 1 parallel play: every run owns a workspace slot from the pool.
+    // it is released (free or dirty) when the child exits. a crash is
+    // reaped by reapWorkspaces().
+    const reserved = reserveWorkspace(db, {
+      root: config.workspacesDir || path.join(config.configDir, "workspaces"),
+      runId,
+      taskId: entry.taskId ?? null,
+    });
+    if (reserved?.blocked) {
+      log(
+        "dispatcher",
+        `task ${reserved.taskId} is already owned by run ${reserved.runId}; requeueing #${entry.id}`,
+      );
+      return null;
+    }
     attachRun(db, entry.id, runId);
     registerRun(config.agentsStateFile, {
       runId,
@@ -404,7 +457,12 @@ export function createDispatcher({
       model: config.model,
     });
     const runChannelId = entry.channelId || config.notifyChannelId || null;
-    const inv = buildRunInvocation(config, { ...entry, runId, channelId: runChannelId });
+    const inv = buildRunInvocation(config, {
+      ...entry,
+      runId,
+      channelId: runChannelId,
+      workspace: reserved.path,
+    });
     log("dispatcher", `dispatching queue #${entry.id} as run ${runId} (${inv.args.join(" ")})`);
     recordRunStart(config, logIndex, {
       runId,
@@ -413,7 +471,11 @@ export function createDispatcher({
       parentSessionId: inv.env.DUDE2_PARENT_SESSION ? sessionIdFromPath(inv.env.DUDE2_PARENT_SESSION) : null,
     });
     const child = spawnImpl(inv, { runId, entry });
-    if (child == null) return null;
+    if (child == null) {
+      // no process was started, so the slot was never used
+      releaseWorkspace(db, { runId, exitCode: 0, note: "spawn failed" });
+      return null;
+    }
     if (child.pid) setRunPid(config.agentsStateFile, runId, child.pid);
     // capture run stdout/stderr -> per-run jsonl as pi-stdout entries
     captureRunOutput(config, logIndex, runId, child);
@@ -475,6 +537,11 @@ export function createDispatcher({
         } else {
           complete(db, Number(queueId), `run ${runId} exited ${exitCode}`);
         }
+        releaseWorkspace(db, {
+          runId,
+          exitCode,
+          note: exitCode === 0 ? null : `run exited ${exitCode}`,
+        });
         recordRunEnd(config, logIndex, { runId, exitCode });
         recordSessionRefFromDir(config, logIndex, runId);
         typingByQueue[queueId]?.();
@@ -549,21 +616,26 @@ export function createDispatcher({
     }
   }
 
+  /** free slots whose run is no longer live (crash/restart recovery). */
+  function reapWorkspacePool() {
+    const live = new Set(listRunning(config.agentsStateFile).map((r) => r.runId));
+    const n = reapWorkspaces(db, { isRunAlive: (runId) => live.has(runId) });
+    if (n > 0) log("dispatcher", `workspace pool: quarantined ${n} slot${n === 1 ? "" : "s"} from dead runs`);
+    return n;
+  }
+
   return {
     drainOne,
     reapFinished,
     reapReplies,
     reapPresence,
+    reapWorkspaces: reapWorkspacePool,
     spawnRun: spawnEntry,
     threadToRun,
     ingestDiscordMessage: (msg) => {
-      // us2.1: a reply in a channel that maps to a live run is a callback
-      // to THAT run, not a new prompt
-      const existingRun = threadToRun[msg.channelId] ?? null;
-      return ingestDiscordMessage(db, {
-        ...msg,
-        threadToRun: existingRun ? { [msg.channelId]: existingRun } : {},
-      });
+      // a reply in a live run's thread is a cut-in (see routeDiscordMessage);
+      // a dead run's thread falls back to a queued resume callback.
+      return routeDiscordMessage({ config, db, msg });
     },
     ingestFileDrop: (f) => ingestFileDrop(db, f),
   };
@@ -653,9 +725,8 @@ if (isMain) {
       const gw = await createGateway(cfg, {
         isTrackedThread: (channelId) => Boolean(latestRunForChannel(db, channelId)),
         onMessage: (msg) => {
-          // us2.1: a reply inside a run's thread re-prompts that same run
-          const existingRun = latestRunForChannel(db, msg.channelId);
-          ingestDiscordMessage(db, { ...msg, threadToRun: existingRun ? { [msg.channelId]: existingRun } : {} });
+          // live run thread -> cut-in; finished run -> queued resume
+          routeDiscordMessage({ config: cfg, db, msg });
         },
       });
       gateway = gw;
@@ -683,6 +754,7 @@ if (isMain) {
     dispatcher.reapFinished();
     dispatcher.reapReplies();
     dispatcher.reapPresence();
+    dispatcher.reapWorkspaces();
     // keep draining while under the cap and entries remain
     while (await dispatcher.drainOne()) {
       if (!canSpawn(cfg.agentsStateFile, cfg.maxConcurrentRuns)) break;
@@ -714,6 +786,7 @@ if (isMain) {
     // NOT in --once mode: detached stage runs legitimately outlive a
     // --once tick, so their "running" entries are not stale there.
     recoverInterrupted({ config: cfg, db, log });
+    dispatcher.reapWorkspaces();
     log("dispatcher", `dude2 dispatcher up (config=${cfg.configDir}, cap=${cfg.maxConcurrentRuns})`);
     const timer = setInterval(tick, cfg.pollIntervalMs);
     timer.unref?.();

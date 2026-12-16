@@ -20,7 +20,7 @@ let
   pkg = cfg.package;
   pathOption = default: description: lib.mkOption { type = lib.types.str; inherit default description; };
   stateDirs = [
-    cfg.configDirectory cfg.workingDirectory cfg.sessionDir cfg.logDir cfg.obsidianDir
+    cfg.configDirectory cfg.workingDirectory cfg.workspacesDir cfg.sessionDir cfg.logDir cfg.obsidianDir
     cfg.repliesDir cfg.queueDropDir cfg.presenceDir cfg.exportDir
     (builtins.dirOf cfg.queueDb) (builtins.dirOf cfg.agentsStateFile)
     (builtins.dirOf cfg.discordSessionMap) (builtins.dirOf cfg.watchStateFile)
@@ -32,6 +32,7 @@ let
   runtimeEnv = pkgs.writeText "dude-runtime.env" ''
     DUDE2_CONFIG_DIR=${cfg.configDirectory}
     DUDE2_WORKSPACE=${cfg.workingDirectory}
+    DUDE2_WORKSPACES_DIR=${cfg.workspacesDir}
     DUDE2_SESSION_DIR=${cfg.sessionDir}
     DUDE2_OBSIDIAN_DIR=${cfg.obsidianDir}
     DUDE2_QUEUE_DB=${cfg.queueDb}
@@ -125,7 +126,8 @@ in
     enable = lib.mkEnableOption "dude dispatcher agent";
     package = lib.mkOption { type = lib.types.package; default = self.packages.${pkgs.stdenv.hostPlatform.system}.default; };
     configDirectory = pathOption "${config.home.homeDirectory}/.config/dude2" "primary agent config directory (kept for queue migration).";
-    workingDirectory = pathOption "${config.home.homeDirectory}/dude2-workspace" "agent workspace.";
+    workingDirectory = pathOption "${config.home.homeDirectory}/dude2-workspace" "legacy/manual agent workspace.";
+    workspacesDir = pathOption "${cfg.configDirectory}/workspaces" "per-run workspace pool root (phase 1 parallel play).";
     sessionDir = pathOption "${cfg.configDirectory}/sessions" "pi session root.";
     logDir = pathOption "${cfg.configDirectory}/logs" "run log root.";
     obsidianDir = pathOption "${config.home.homeDirectory}/vault" "main obsidian vault.";
