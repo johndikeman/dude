@@ -441,15 +441,7 @@ export function createDispatcher({
     const reserved = reserveWorkspace(db, {
       root: config.workspacesDir || path.join(config.configDir, "workspaces"),
       runId,
-      taskId: entry.taskId ?? null,
     });
-    if (reserved?.blocked) {
-      log(
-        "dispatcher",
-        `task ${reserved.taskId} is already owned by run ${reserved.runId}; requeueing #${entry.id}`,
-      );
-      return null;
-    }
     attachRun(db, entry.id, runId);
     registerRun(config.agentsStateFile, {
       runId,
