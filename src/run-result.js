@@ -30,8 +30,9 @@ export function defaultLastRunFile() {
  * record the current process's exit. call site: index.js registers this
  * on `process.on("exit")` — handlers there are sync-only, which is fine
  * since this is a single small write.
+ * @param {{exitCode?:number, sessionFile?:string|null, purpose?:string|null, file?:string}} [opts]
  */
-export function writeRunResult({ exitCode, sessionFile = null, purpose = null, file = defaultLastRunFile() } = {}) {
+export function writeRunResult({ exitCode = 0, sessionFile = null, purpose = null, file = defaultLastRunFile() } = {}) {
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(
@@ -49,7 +50,10 @@ export function writeRunResult({ exitCode, sessionFile = null, purpose = null, f
   }
 }
 
-/** read the last run result; null when missing/corrupt. */
+/** read the last run result; null when missing/corrupt.
+ * @param {string} [file]
+ * @returns {import('./types.js').RunResult|null}
+ */
 export function readLastRun(file = defaultLastRunFile()) {
   try {
     const r = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -62,6 +66,9 @@ export function readLastRun(file = defaultLastRunFile()) {
 /**
  * is there a run result newer than `firedAt` (an ISO ts or epoch ms)?
  * returns the result, or null.
+ * @param {import('./types.js').RunResult|null} result
+ * @param {string|number} firedAt
+ * @returns {import('./types.js').RunResult|null}
  */
 export function newerThan(result, firedAt) {
   if (!result) return null;

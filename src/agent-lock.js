@@ -52,13 +52,14 @@ export function defaultLockFile() {
     );
 }
 
+/** @param {number} pid */
 function isPidAlive(pid) {
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     // EPERM means the pid exists but belongs to another user — still alive
-    return err && err.code === "EPERM";
+    return err instanceof Error && /** @type {NodeJS.ErrnoException} */ (err).code === "EPERM";
   }
 }
 

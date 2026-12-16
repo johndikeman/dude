@@ -38,6 +38,8 @@ const VALID_TYPES = ["prompt", "purpose", "callback"];
 /**
  * normalize a raw input into a queue entry shape. throws on garbage so
  * bad inputs are loud, not silently dropped.
+ * @param {import('../types.js').QueueInput} input
+ * @returns {{source:string, type:string, context:string|null, runId:string|null, dedupeKey:string|null, channelId:string|null}}
  */
 export function normalizeInput(input) {
   if (!input || typeof input !== "object") {
@@ -54,7 +56,7 @@ export function normalizeInput(input) {
   if (context != null && typeof context !== "string") {
     // objects/arrays render as "key: value" lines (same convention as the
     // v1 wait runner's normalizeContext)
-    context = Object.entries(context)
+    context = Object.entries(/** @type {Record<string, unknown>} */ (context))
       .filter(([, v]) => v != null && v !== "")
       .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
       .join("\n") || null;
@@ -69,7 +71,10 @@ export function normalizeInput(input) {
   };
 }
 
-/** open (and migrate) the queue db. path injectable for tests. */
+/** open (and migrate) the queue db. path injectable for tests.
+ * @param {string} dbPath
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
 export function openQueue(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
@@ -79,6 +84,8 @@ export function openQueue(dbPath) {
 /**
  * enqueue one normalized input. dedupeKey entries collapse: if a pending
  * entry with the same key exists, returns its id instead of duplicating.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {import('../types.js').QueueInput} input
  */
 export function enqueue(db, input) {
   const e = normalizeInput(input);
@@ -86,7 +93,7 @@ export function enqueue(db, input) {
     const existing = db
       .prepare("SELECT id FROM queue WHERE dedupe_key = ? AND status = 'pending' LIMIT 1")
       .get(e.dedupeKey);
-    if (existing) return { id: existing.id, deduped: true };
+    if (existing) return { id: /** @type {any} */ (existing).id, deduped: true };
   }
   const stmt = db.prepare(
     "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -103,7 +110,10 @@ export function enqueue(db, input) {
   return { id: Number(res.lastInsertRowid), deduped: false };
 }
 
-/** next pending entry, oldest first; null when empty. does not claim. */
+/** next pending entry, oldest first; null when empty. does not claim.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @returns {import('../types.js').QueueEntry|null}
+ */
 export function peekNext(db) {
   const row = db
     .prepare("SELECT * FROM queue WHERE status = 'pending' ORDER BY id LIMIT 1")
@@ -111,7 +121,10 @@ export function peekNext(db) {
   return row ? shape(row) : null;
 }
 
-/** atomically claim the next pending entry (pending -> running). */
+/** atomically claim the next pending entry (pending -> running).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @returns {import('../types.js').QueueEntry|null}
+ */
 export function claimNext(db) {
   const row = db
     .prepare("SELECT * FROM queue WHERE status = 'pending' ORDER BY id LIMIT 1")
@@ -121,10 +134,14 @@ export function claimNext(db) {
     new Date().toISOString(),
     row.id,
   );
-  return shape({ ...row, status: "running" });
+  return shape({ .../** @type {Record<string, any>} */ (row), status: "running" });
 }
 
-/** mark an entry done with an optional result summary (string or object). */
+/** mark an entry done with an optional result summary (string or object).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @param {string|Record<string, unknown>|null} [result]
+ */
 export function complete(db, id, result = null) {
   db.prepare("UPDATE queue SET status = 'done', completed_at = ?, result = ? WHERE id = ?").run(
     new Date().toISOString(),
@@ -133,7 +150,11 @@ export function complete(db, id, result = null) {
   );
 }
 
-/** mark an entry failed but keep it inspectable (not re-queued by default). */
+/** mark an entry failed but keep it inspectable (not re-queued by default).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @param {unknown} error
+ */
 export function fail(db, id, error) {
   db.prepare("UPDATE queue SET status = 'failed', completed_at = ?, result = ? WHERE id = ?").run(
     new Date().toISOString(),
@@ -142,11 +163,18 @@ export function fail(db, id, error) {
   );
 }
 
-/** requeue a claimed/failed entry back to pending (dispatcher retry). */
+/** requeue a claimed/failed entry back to pending (dispatcher retry).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ */
 export function requeue(db, id) {
   db.prepare("UPDATE queue SET status = 'pending', claimed_at = NULL WHERE id = ?").run(id);
 }
 
+/**
+ * @param {Record<string, any>} row
+ * @returns {import('../types.js').QueueEntry}
+ */
 function shape(row) {
   return {
     id: Number(row.id),
@@ -161,7 +189,10 @@ function shape(row) {
   };
 }
 
-/** deterministic dedupe key helper for callers (e.g. discord msg ids). */
+/** deterministic dedupe key helper for callers (e.g. discord msg ids).
+ * @param {string} source
+ * @param {...string} parts
+ */
 export function dedupeKeyFor(source, ...parts) {
   return `${source}:${crypto.createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 24)}`;
 }
@@ -170,6 +201,9 @@ export function dedupeKeyFor(source, ...parts) {
  * us2.1: which run should a reply in this channel re-prompt? the most
  * recent queue entry from that channel with an assigned run. null when
  * the channel has no live run mapping.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} channelId
+ * @returns {string|null}
  */
 export function latestRunForChannel(db, channelId) {
   const row = db
@@ -177,10 +211,14 @@ export function latestRunForChannel(db, channelId) {
       "SELECT run_id FROM queue WHERE channel_id = ? AND run_id IS NOT NULL ORDER BY id DESC LIMIT 1",
     )
     .get(channelId);
-  return row ? row.run_id : null;
+  return row ? /** @type {{run_id:string}} */ (row).run_id : null;
 }
 
-/** persist the spawned runId onto its queue row (survives restarts). */
+/** persist the spawned runId onto its queue row (survives restarts).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} queueId
+ * @param {string} runId
+ */
 export function attachRun(db, queueId, runId) {
   db.prepare("UPDATE queue SET run_id = ? WHERE id = ?").run(runId, queueId);
 }
