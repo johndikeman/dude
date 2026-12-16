@@ -17,6 +17,10 @@ import path from "path";
 export const PATH_SPECS = {
   configDir: { envVar: "DUDE2_CONFIG_DIR" },
   workspace: { envVar: "DUDE2_WORKSPACE" },
+  // phase 1 parallel play: reusable per-run workspaces live here. distinct
+  // from `workspace` (the legacy/manual single dir) so the pool can be
+  // reaped and reset without touching a hand-run workspace.
+  workspacesDir: { envVar: "DUDE2_WORKSPACES_DIR" },
   sessionDir: { envVar: "DUDE2_SESSION_DIR" },
   // the v1 agent binary dude2-run delegates to reads OBSIDIAN_DIR at module
   // load (tasks file paths) — it must be set or every run crashes instantly
@@ -55,6 +59,7 @@ export function loadConfig(env = process.env) {
   const cfg = {
     configDir,
     workspace: env.DUDE2_WORKSPACE || path.join(env.HOME || "/tmp", "dude2-workspace"),
+    workspacesDir: env.DUDE2_WORKSPACES_DIR || under("workspaces"),
     sessionDir: env.DUDE2_SESSION_DIR || under("sessions"),
     obsidianDir: env.DUDE2_OBSIDIAN_DIR || path.join(env.HOME || "/tmp", "vault"),
     queueDb: env.DUDE2_QUEUE_DB || under("queue.db"),
@@ -123,6 +128,7 @@ export function loadConfig(env = process.env) {
   };
   // defaults that derive from configDir
   if (!env.DUDE2_WORKSPACE) cfg.workspace = path.join(configDir, "workspace");
+  if (!env.DUDE2_WORKSPACES_DIR) cfg.workspacesDir = path.join(configDir, "workspaces");
   if (!cfg.exportDir) cfg.exportDir = path.join(cfg.logDir, "export");
   if (!cfg.logIndexDb) cfg.logIndexDb = path.join(cfg.logDir, "index.db");
   // dude2 has its own task index so v1 and dude2 never process the same
@@ -172,7 +178,7 @@ export function assertIsolation(cfg, env = process.env) {
     ].filter(Boolean),
   );
   const mine = [
-    cfg.configDir, cfg.workspace, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
+    cfg.configDir, cfg.workspace, cfg.workspacesDir, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
     cfg.watchStateFile, cfg.lastRunFile, cfg.repliesDir, cfg.queueDropDir,
     cfg.presenceDir, cfg.logIndexDb, cfg.reviewDb,
   ];

@@ -21,7 +21,7 @@ import { buildTriggerDescriptor } from "../agent-prompt.js";
 /**
  * build (cmd, env, opts) for spawning one run.
  * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg dude2 config (loadConfig())
- * @param {import("./queue.js").QueueEntry & { runId: string }} entry claimed queue entry
+ * @param {import("./queue.js").QueueEntry & { runId: string, workspace?: string }} entry claimed queue entry
  * @param {{ runImplPath?: string|null }} [opts]
  */
 export function buildRunInvocation(cfg, entry, opts = {}) {
@@ -41,7 +41,9 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     ...process.env,
     // v1 binary reads these; point every one of them at dude2 state
     DUDE_CONFIG_DIR: cfg.configDir,
-    DUDE_WORKING_DIR: cfg.workspace,
+    // phase 1 parallel play: the dispatcher reserves a per-run workspace.
+    // fall back to the legacy single workspace for manual/e2e invocations.
+    DUDE_WORKING_DIR: entry.workspace || cfg.workspace,
     PI_SESSION_DIR: runSessionDir,
     // v1 index.js does path.join(process.env.OBSIDIAN_DIR, ...) at module
     // load — undefined here crashed every run (see task doc 2026-11-13)
@@ -54,6 +56,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     // dude2 markers the run can see for its own bookkeeping
     DUDE2_RUN_ID: entry.runId,
     DUDE2_QUEUE_ID: String(entry.id),
+    ...(entry.workspace ? { DUDE2_WORKSPACE: entry.workspace } : {}),
     // what caused this run. v1's notify module uses TRIGGER_TEXT in its
     // start/finish pings and suppresses the pings entirely for discord-
     // triggered runs (the final reply is forwarded to the thread instead).

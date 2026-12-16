@@ -100,6 +100,9 @@ if (process.env.DUDE2_RUN_ID) {
   ADDITIONAL_EXTENSION_PATHS.push(
     fileURLToPath(new URL("./dude2/api-extension.js", import.meta.url)),
     fileURLToPath(new URL("./dude2/compaction-extension.js", import.meta.url)),
+    // phase 1 parallel play: discord follow-ups cut into a live run at the
+    // next tool-call boundary instead of queueing a second session.
+    fileURLToPath(new URL("./dude2/cut-in-extension.js", import.meta.url)),
   );
 }
 
