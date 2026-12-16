@@ -21,7 +21,10 @@ const THREAD_FETCH_TIMEOUT_MS = 5_000;
  * message in shared channels, including tags aimed at dude1.
  *
  * exported for unit testing; the real gateway calls it from messageCreate.
- */
+  * @param {any} clientUserId
+ * @param {any} message
+ * @param {any} arg2
+*/
 export async function shouldIngest(clientUserId, message, { trackedThread = false } = {}) {
   if (!message || message.author?.bot) return false;
   if (trackedThread) return true;
@@ -33,7 +36,10 @@ export async function shouldIngest(clientUserId, message, { trackedThread = fals
   if (message.reference?.messageId) {
     const referenced = await Promise.race([
       message.fetchReference(),
-      /** @type {Promise<null>} */ (new Promise((resolve) => setTimeout(() => resolve(null), 5000))),
+      /** @type {Promise<null>} */ (new Promise(/**
+       * @param {any} resolve
+       */
+      (resolve) => setTimeout(() => resolve(null), 5000))),
     ]).catch(() => null);
     if (referenced?.author?.id === clientUserId) return true;
   }
@@ -60,12 +66,16 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
   });
   client.on("error", () => {}); // crash guard lives at process level
 
+  /** @type {{channelId: string, content: string, messageId: string}[]} */
   const messages = [];
-  client.on("messageCreate", async (message) => {
+  client.on("messageCreate", /**
+   * @param {any} message
+   */
+  async (message) => {
     try {
       const sourceChannelId = message.channel?.id ?? message.channelId;
       const trackedThread = Boolean(message.channel?.isThread?.() && (await isTrackedThread(sourceChannelId)));
-      if (!(await shouldIngest(client.user.id, message, { trackedThread }))) return;
+      if (!(await shouldIngest(client.user?.id ?? "", message, { trackedThread }))) return;
       const info = await messageToRunInfo(message, {
         includeThreadContent: Boolean(message.channel?.isThread?.()),
       });
@@ -76,6 +86,7 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
     }
   });
 
+  if (!cfg.discordToken) throw new Error("discord token not configured");
   await client.login(cfg.discordToken);
   return {
     client,
@@ -87,7 +98,10 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
      * the dispatcher to give engineering runs one home instead of posting
      * into the general channel.
      */
-    createThread: async ({ parentChannelId, name, initialMessage }) => {
+    createThread: /**
+     * @param {any} arg0
+     */
+    async ({ parentChannelId, name, initialMessage }) => {
       const parent = await client.channels.fetch(parentChannelId);
       if (!parent || !("send" in parent)) {
         throw new Error(`cannot create thread: channel ${parentChannelId} is not sendable`);
@@ -100,13 +114,19 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
       return { channelId: thread.id, parentChannelId, messageId: starter.id };
     },
     /** send a reply into a channel/thread on behalf of a run */
-    sendReply: async ({ channelId, text }) => {
+    sendReply: /**
+     * @param {any} arg0
+     */
+    async ({ channelId, text }) => {
       const channel = await client.channels.fetch(channelId);
       if (!channel || !("send" in channel)) throw new Error(`channel ${channelId} is not sendable`);
       await channel.send(text);
     },
     /** discord expires typing after ~10s; refresh until this run exits. */
-    startTyping: (channelId) => {
+    startTyping: /**
+     * @param {any} channelId
+     */
+    (channelId) => {
       let stopped = false;
       let channelPromise;
       const type = async () => {
@@ -154,7 +174,10 @@ export async function fetchThreadContent(message, {
   try {
     const collection = await Promise.race([
       channel.messages.fetch({ limit, before: message.id }),
-      new Promise((resolve) => {
+      new Promise(/**
+       * @param {any} resolve
+       */
+      (resolve) => {
         timer = setTimeout(() => resolve(null), timeoutMs);
         timer.unref?.();
       }),
@@ -162,9 +185,19 @@ export async function fetchThreadContent(message, {
     if (!collection) return null;
 
     const messages = [...collection.values()]
-      .filter((m) => m && (m.content || m.attachments?.size || m.embeds?.length))
-      .sort((a, b) => (a.createdTimestamp ?? 0) - (b.createdTimestamp ?? 0));
-    const lines = messages.map((m) => {
+      .filter(/**
+       * @param {any} m
+       */
+      (m) => m && (m.content || m.attachments?.size || m.embeds?.length))
+      .sort(/**
+       * @param {any} a
+       * @param {any} b
+       */
+      (a, b) => (a.createdTimestamp ?? 0) - (b.createdTimestamp ?? 0));
+    const lines = messages.map(/**
+     * @param {any} m
+     */
+    (m) => {
       const author = m.author?.tag || m.author?.username || m.author?.id || "unknown";
       const body = String(m.content ?? "").trim()
         || (m.attachments?.size ? "[attachment]" : "[embed]");
@@ -209,6 +242,9 @@ export async function messageToRunInfo(message, { includeThreadContent = false }
   };
 }
 
+/**
+ * @param {any} content
+ */
 export function threadName(content = "agent session") {
   const clean = String(content).replace(/<@!?\d+>/g, "").replace(/\s+/g, " ").trim();
   return `dude: ${(clean || "agent session").slice(0, 85)}`;

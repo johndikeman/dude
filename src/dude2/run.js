@@ -44,7 +44,7 @@ try {
   const file = writeCompactionSettings(cfg, process.env.DUDE_WORKING_DIR || cfg.workspace);
   console.log(`[dude2-run ${runId}] compaction settings -> ${file}`);
 } catch (e) {
-  console.error(`[dude2-run ${runId}] compaction settings write failed (non-fatal): ${e?.message || e}`);
+  console.error(`[dude2-run ${runId}] compaction settings write failed (non-fatal): ${/** @type {any} */ (e)?.message || e}`);
 }
 
 console.log(`[dude2-run ${runId}] impl=${path.basename(impl)} args=${args.join(" ")}`);
@@ -53,6 +53,9 @@ const child = spawn(process.execPath, [impl, ...args], {
   stdio: "inherit",
   env: process.env,
 });
-child.on("exit", (code, signal) => {
+child.on("exit", /**
+ * @param {any} code
+ * @param {any} signal
+ */(code, signal) => {
   process.exit(signal ? 1 : (code ?? 1));
 });

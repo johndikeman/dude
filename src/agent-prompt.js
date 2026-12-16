@@ -34,7 +34,11 @@ const TRIGGER_KINDS = [
   "default",
 ];
 
-/** classify a dude2 queue entry into a trigger kind. pure, exported for tests. */
+/**
+ * classify a dude2 queue entry into a trigger kind. pure, exported for tests.
+ * @param {import('./types.js').TriggerEntry} [entry]
+ * @returns {string}
+ */
 export function triggerKind(entry = {}) {
   const args = Array.isArray(entry.args) ? entry.args : [];
   if (args.includes("--resume-interrupted")) return "resume";
@@ -59,6 +63,10 @@ export function triggerKind(entry = {}) {
  * small: context (which can be a 100KB checklist) travels separately as
  * --context, not through this env var.
  */
+/**
+ * @param {import('./types.js').TriggerEntry} [entry]
+ * @returns {import('./types.js').TriggerDescriptor}
+ */
 export function buildTriggerDescriptor(entry = {}) {
   return {
     kind: triggerKind(entry),
@@ -71,7 +79,11 @@ export function buildTriggerDescriptor(entry = {}) {
   };
 }
 
-/** parse DUDE2_TRIGGER for a child run. bad/absent json means no descriptor. */
+/**
+ * parse DUDE2_TRIGGER for a child run. bad/absent json means no descriptor.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {import('./types.js').TriggerDescriptor|null}
+ */
 export function triggerFromEnv(env = process.env) {
   const raw = env?.DUDE2_TRIGGER;
   if (!raw) return null;
@@ -83,7 +95,12 @@ export function triggerFromEnv(env = process.env) {
   }
 }
 
-/** normalize old callers (purpose/message only) into a descriptor. */
+/**
+ * normalize old callers (purpose/message only) into a descriptor.
+ * @param {import('./types.js').TriggerDescriptor|string|null} [trigger]
+ * @param {{purpose?: import('./types.js').Purpose|null, message?: import('./types.js').MessageLike|null}} [opts]
+ * @returns {import('./types.js').TriggerDescriptor}
+ */
 export function normalizeTrigger(trigger = null, { purpose = null, message = null } = {}) {
   if (trigger && typeof trigger === "object" && trigger.kind) {
     return trigger;
@@ -98,11 +115,13 @@ export function normalizeTrigger(trigger = null, { purpose = null, message = nul
 
 // ---- shared prompt blocks ------------------------------------------------
 
+/** @param {Date} now */
 function identity(now) {
   return `You are a self-improving AI agent named "dude". your source code is contained in the github repository johndikeman/dude
 Current date: ${now.toLocaleString("en-US")}`;
 }
 
+/** @param {import('./types.js').PromptPaths} paths */
 function environment(paths) {
   return `your workspace is in (${paths.workingDir}).
 you have access to the gh cli, an obsidian vault, a onepassword service account for credentials, and the vps you're running in.
@@ -116,6 +135,7 @@ when appropriate, write testcases to test new code.
 Then, commit the code to the feature branch and open a PR using gh cli.`;
 }
 
+/** @param {import('./types.js').PromptPaths} paths */
 function taskWorkflow(paths) {
   return `Your goal is to implement the tasks/goals laid out for you in ${paths.tasksFile}.
 the task file is a small index of checklist lines, each linking to a task doc. the task docs contain the full instructions and history; if a task has no doc and needs one, create it. if feedback is required, leave a note to myself and your future self runs in the task doc and quit. also log the actions you take and general design there as well.
@@ -139,6 +159,7 @@ function discordCap() {
   return `IMPORTANT discord constraint: your final reply is relayed verbatim to discord, which hard-caps messages at ${MAX_DISCORD_CHARS} characters. keep the final reply under ${MAX_DISCORD_CHARS} chars — if the answer is long, save the full version to the vault and give a compact version (or a pointer to the vault doc) in the reply.`;
 }
 
+/** @param {import('./types.js').PromptPaths} paths */
 function pathsBlock(paths) {
   return `Context:
 - Task index: ${paths.tasksFile}
@@ -147,16 +168,27 @@ function pathsBlock(paths) {
 - Current working directory: ${paths.workingDir}`;
 }
 
+/** @param {import('./types.js').Purpose|null} purpose */
 function purposeBlock(purpose) {
   return purpose ? `## purpose: ${purpose.name}\n${purpose.prompt}` : "";
 }
 
+/**
+ * @param {import('./types.js').TriggerDescriptor|null} descriptor
+ * @param {string|null} context
+ * @param {{label?: string}} [opts]
+ */
 function contextBlock(descriptor, context, { label = "run context" } = {}) {
   if (!context) return "";
   const text = descriptor?.text ? `trigger: ${descriptor.text}\n` : "";
   return `## ${label}\n${text}${context}`;
 }
 
+/**
+ * @param {import('./types.js').TriggerDescriptor|null} descriptor
+ * @param {string|null} context
+ * @param {import('./types.js').MessageLike|null} message
+ */
 function discordBlock(descriptor, context, message) {
   const content = context ?? message?.content ?? "";
   if (!content) return "";
@@ -174,7 +206,15 @@ function discordBlock(descriptor, context, message) {
 
 // ---- per-trigger templates ----------------------------------------------
 
-function taskWatchPrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function taskWatchPrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${taskWorkflow(paths)}
 ${repoRules()}
@@ -189,7 +229,16 @@ ${contextBlock(descriptor, context, { label: "task index context (why you were i
 `;
 }
 
-function purposePrompt({ paths, purpose, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   purpose: import('./types.js').Purpose|null,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function purposePrompt({  paths, purpose, descriptor, context, now  }) {
   return `You are dude, a coding agent (source code: github repository johndikeman/dude).
 Current date: ${now.toLocaleString("en-US")}
 This is a special-purpose run: your full attention goes to the purpose below.
@@ -208,7 +257,16 @@ ${contextBlock(descriptor, context, { label: descriptor?.kind === "project-watch
 `;
 }
 
-function discordPrompt({ paths, descriptor, context, message, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   message: import('./types.js').MessageLike|null,
+ *   now: Date,
+ * }} opts
+ */
+function discordPrompt({  paths, descriptor, context, message, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -221,7 +279,16 @@ ${discordCap()}
 `;
 }
 
-function callbackPrompt({ paths, descriptor, context, message, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   message: import('./types.js').MessageLike|null,
+ *   now: Date,
+ * }} opts
+ */
+function callbackPrompt({  paths, descriptor, context, message, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -236,7 +303,15 @@ ${discordCap()}
 `;
 }
 
-function resumePrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function resumePrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -252,7 +327,15 @@ ${contextBlock(descriptor, context, { label: "resume context" })}
 `;
 }
 
-function spawnPrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function spawnPrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -267,7 +350,15 @@ ${contextBlock(descriptor, context, { label: "spawn context" })}
 `;
 }
 
-function schedulePrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function schedulePrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -284,7 +375,15 @@ ${contextBlock(descriptor, context, { label: "scheduled work" })}
 `;
 }
 
-function fileWatchPrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function fileWatchPrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -298,7 +397,15 @@ ${contextBlock(descriptor, context, { label: "file-watch context" })}
 `;
 }
 
-function apiPrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function apiPrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -314,7 +421,15 @@ ${contextBlock(descriptor, context, { label: "api context" })}
 `;
 }
 
-function defaultPrompt({ paths, descriptor, context, now }) {
+/**
+ * @param {{
+ *   paths: import('./types.js').PromptPaths,
+ *   descriptor: import('./types.js').TriggerDescriptor|null,
+ *   context: string|null,
+ *   now: Date,
+ * }} opts
+ */
+function defaultPrompt({  paths, descriptor, context, now  }) {
   return `${identity(now)}
 ${environment(paths)}
 
@@ -328,6 +443,7 @@ ${contextBlock(descriptor, context, { label: "run context" })}
 `;
 }
 
+/** @type {Record<string, (opts: any) => string>} */
 const TEMPLATES = {
   "task-watch": taskWatchPrompt,
   "project-watch": purposePrompt,
@@ -346,10 +462,10 @@ const TEMPLATES = {
  * build the agent prompt for a cycle.
  * @param {object} opts
  * @param {{tasksFile:string, tasksDir:string, agentLogFile:string, workingDir:string, piSessionDir:string}} opts.paths
- * @param {object|string|null} [opts.trigger]  trigger descriptor (or legacy kind string)
- * @param {{name:string, prompt:string}|null} [opts.purpose]
+ * @param {import('./types.js').TriggerDescriptor|string|null} [opts.trigger]  trigger descriptor (or legacy kind string)
+ * @param {import('./types.js').Purpose|null} [opts.purpose]
  * @param {string|null} [opts.context]   trigger payload text (checklist, message, ...)
- * @param {{content:string, author?:object}|null} [opts.message]  legacy discord one-off message
+ * @param {import('./types.js').MessageLike|null} [opts.message]  legacy discord one-off message
  * @param {Date} [opts.now]
  */
 export function buildAgentPrompt({

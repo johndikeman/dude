@@ -18,7 +18,8 @@
 
 import fs from "fs";
 
-/** build the .pi/settings.json compaction block for a run workspace. */
+/** build the .pi/settings.json compaction block for a run workspace.  * @param {any} cfg
+*/
 export function compactionSettings(cfg) {
   return {
     compaction: {
@@ -29,7 +30,10 @@ export function compactionSettings(cfg) {
   };
 }
 
-/** write <workspace>/.pi/settings.json (merge, don't clobber other keys). */
+/** write <workspace>/.pi/settings.json (merge, don't clobber other keys).  * @param {any} cfg
+ * @param {any} workspace
+ * @param {any} fsMod
+*/
 export function writeCompactionSettings(cfg, workspace, fsMod = fs) {
   const dir = `${workspace}/.pi`.replace(/\/+$/, "");
   const file = `${dir}/settings.json`;
@@ -54,9 +58,15 @@ when summarizing, you MUST preserve verbatim:
 keep tool-result details lossy, but never drop the state machine.
 `.trim();
 
+/**
+ * @param {any} pi
+ */
 export default function register(pi) {
   if (!process.env.DUDE2_RUN_ID) return;
-  pi.on("session_before_compact", async (event) => {
+  pi.on("session_before_compact", /**
+   * @param {any} event
+   */
+  async (event) => {
     // append dude2 instructions to this compaction's instruction set (in
     // place — pi's custom-instructions handling keeps the event object)
     const prev = typeof event.customInstructions === "string" ? event.customInstructions : "";

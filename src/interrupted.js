@@ -24,6 +24,10 @@ import path from "path";
 export const RESUME_ONESHOT_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESUME_ONESHOT_NAME = "resume-interrupted";
 
+/**
+ * @param {string} [configDir]
+ * @returns {string}
+ */
 export function breadcrumbFile(configDir = process.env.DUDE_CONFIG_DIR || path.join(process.env.HOME || "/tmp", ".config/dude")) {
   return path.join(configDir, "interrupted.json");
 }
@@ -47,6 +51,11 @@ export function userFunctionsDir() {
  * thanks to the caller's try/catch, but the session then had no
  * interrupted marker. this tries every known spelling and throws only
  * when none exist, so the caller can still log it.
+ */
+/**
+ * @param {{appendEntry?: Function, appendCustomEntry?: Function, sessionManager?: {appendCustomEntry?: Function}}} session
+ * @param {string} customType
+ * @param {unknown} data
  */
 export function appendSessionMarker(session, customType, data) {
   let lastErr;
@@ -103,7 +112,9 @@ export function readBreadcrumb({ configDir, ttlMs = RESUME_ONESHOT_TTL_MS, now =
   }
 }
 
-/** delete the breadcrumb (the resume path consumes it). */
+/** delete the breadcrumb (the resume path consumes it).
+ * @param {string} [configDir]
+ */
 export function clearBreadcrumb(configDir) {
   if (configDir && typeof configDir === "object") ({ configDir } = configDir);
   try { fs.unlinkSync(breadcrumbFile(configDir)); } catch { /* gone */ }
@@ -113,6 +124,7 @@ export function clearBreadcrumb(configDir) {
  * write the resume one-shot wait function. fixed name → at most one
  * pending resume; a newer kill overwrites the older one. returns the
  * path written.
+ * @param {{reason?: string, ts?: string, sessionFile?: string|null, purpose?: string|null, dir?: string, configDir?: string}} [opts]
  */
 /**
  * @param {{
@@ -169,9 +181,15 @@ export async function check() {
  * a different session). fall back to the breadcrumb for manual/v1-style
  * invocations. returns `{ sessionFile, ts }` or null when neither names an
  * existing file.
- */
+  * @param {any} arg0
+*/
 export function resolveResumeTarget({ argv = process.argv, breadcrumb = null, exists = fs.existsSync } = {}) {
-  const argValue = (flag) => {
+    /**
+   * @param {any} flag
+   */
+const argValue = /**
+ * @param {any} flag
+ */(flag) => {
     const i = argv.indexOf(flag);
     return i !== -1 ? argv[i + 1] : null;
   };
@@ -183,7 +201,9 @@ export function resolveResumeTarget({ argv = process.argv, breadcrumb = null, ex
   };
 }
 
-/** prompt used when a run resumes an interrupted session. */
+/** prompt used when a run resumes an interrupted session.  * @param {any} breadcrumb
+ * @param {any} now
+*/
 export function buildResumePrompt(breadcrumb, now = new Date()) {
   return `Current date: ${now.toLocaleString("en-US")}
 

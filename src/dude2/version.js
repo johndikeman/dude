@@ -25,6 +25,9 @@ export function packageRoot() {
   return fileURLToPath(new URL("../../", import.meta.url));
 }
 
+/**
+ * @param {any} values
+ */
 function firstNonEmpty(...values) {
   for (const value of values) {
     if (typeof value === "string" && value.trim()) return value.trim();
@@ -32,6 +35,9 @@ function firstNonEmpty(...values) {
   return null;
 }
 
+/**
+ * @param {any} value
+ */
 function cleanVersion(value) {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -42,7 +48,8 @@ function cleanVersion(value) {
  * resolve the running dude revision. injectable fs/git for tests.
  * returns a full commit hash (optionally `+dirty`) or `v<package-version>`
  * when no revision metadata is available.
- */
+  * @param {any} opts
+*/
 export function resolveDudeVersionHash(opts = {}) {
   const {
     env = process.env,
@@ -112,7 +119,9 @@ export function resolveDudeVersionHash(opts = {}) {
  * that is already on disk would not be saved.
  *
  * returns the hash used (or null when it could not be resolved).
- */
+  * @param {any} sessionManager
+ * @param {any} opts
+*/
 export function stampSessionVersion(sessionManager, opts = {}) {
   const { env = process.env, mode = "create", log = () => {}, ...resolveOpts } = opts;
   const hash = cleanVersion(opts.hash) ?? resolveDudeVersionHash({ env, ...resolveOpts });
@@ -130,7 +139,7 @@ export function stampSessionVersion(sessionManager, opts = {}) {
     }
     return hash;
   } catch (e) {
-    log(`dude version stamp failed (non-fatal): ${e?.message || e}`);
+    log(`dude version stamp failed (non-fatal): ${/** @type {any} */ (e)?.message || e}`);
     return null;
   }
 }

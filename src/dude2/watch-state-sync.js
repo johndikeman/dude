@@ -26,12 +26,19 @@ import fs from "fs";
 import path from "path";
 import crypto from "crypto";
 
+/**
+ * @param {any} content
+ */
 export function checklistHash(content) {
-  const lines = content.split("\n").filter((line) => /^\s*- \[[ xX]\]/.test(line));
+  const lines = content.split("\n").filter(/**
+   * @param {any} line
+   */
+  (line) => /^\s*- \[[ xX]\]/.test(line));
   return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
-/** default env lookup that mirrors src/dude2/config.js exactly */
+/** default env lookup that mirrors src/dude2/config.js exactly  * @param {any} env
+*/
 export function watchFilesFromEnv(env = process.env) {
   const home = env.HOME || "/tmp";
   const configDir = env.DUDE2_CONFIG_DIR || path.join(home, ".config/dude2");
@@ -49,8 +56,10 @@ export function watchFilesFromEnv(env = process.env) {
  * snapshot the checklist hash of every watched index. unreadable files are
  * skipped (a missing index has nothing to attribute). returns a plain object
  * `{key: hash}` so it can be stashed on the tool-call event.
- */
+  * @param {any} arg0
+*/
 export function snapshotWatchHashes({ files, fsMod = fs }) {
+  /** @type {Record<string, string>} */
   const snapshot = {};
   for (const { key, file } of files) {
     try {
@@ -62,6 +71,10 @@ export function snapshotWatchHashes({ files, fsMod = fs }) {
   return snapshot;
 }
 
+/**
+ * @param {any} file
+ * @param {any} fsMod
+ */
 function readState(file, fsMod) {
   try {
     const parsed = JSON.parse(fsMod.readFileSync(file, "utf8"));
@@ -71,6 +84,11 @@ function readState(file, fsMod) {
   }
 }
 
+/**
+ * @param {any} file
+ * @param {any} state
+ * @param {any} fsMod
+ */
 function writeState(file, state, fsMod) {
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
@@ -85,17 +103,22 @@ function writeState(file, state, fsMod) {
  * (e.g. a human edit in the other index) survives.
  *
  * returns the list of keys that were re-baselined.
- */
+  * @param {any} arg0
+*/
 export function syncAttributedChanges({ stateFile, files, before, fsMod = fs, now = Date.now() }) {
   if (!stateFile || !before) return [];
   const after = snapshotWatchHashes({ files, fsMod });
-  const changed = files.filter(({ key }) => before[key] && after[key] && before[key] !== after[key]);
+  const changed = files.filter(/**
+   * @param {any} arg0
+   */
+  ({ key }) => before[key] && after[key] && before[key] !== after[key]);
   if (!changed.length) return [];
 
   // re-read immediately before writing: the dispatcher may have written
   // pending state for a different index in the meantime and we must not
   // clobber it (the windows are tiny thanks to atomic renames).
   const state = readState(stateFile, fsMod);
+  /** @type {string[]} */
   const synced = [];
   for (const { key } of changed) {
     state.files[key] = { hash: after[key], pendingHash: null, lastChangedAt: null };
@@ -118,7 +141,8 @@ export function syncAfterToolCall({ env = process.env, before } = {}) {
  * pi extension factory. self-contained: everything it needs is defined above
  * in this file, so loading it from ~/.pi/agent/extensions/ has no relative
  * module resolution to do.
- */
+  * @param {any} pi
+*/
 export default function (pi) {
   const { stateFile, files } = watchFilesFromEnv();
   if (!stateFile) return;
@@ -126,17 +150,23 @@ export default function (pi) {
   // toolCallId -> {key: hash} snapshot; tool calls run in parallel
   const snapshots = new Map();
 
-  pi.on("tool_execution_start", async (event) => {
+  pi.on("tool_execution_start", /**
+   * @param {any} event
+   */
+  async (event) => {
     try {
       const id = event?.toolCallId;
       if (!id) return;
       snapshots.set(id, snapshotWatchHashes({ files }));
     } catch (err) {
-      console.error(`[watch-state-sync] snapshot failed: ${err?.message ?? err}`);
+      console.error(`[watch-state-sync] snapshot failed: ${/** @type {any} */ (err)?.message ?? err}`);
     }
   });
 
-  pi.on("tool_execution_end", async (event) => {
+  pi.on("tool_execution_end", /**
+   * @param {any} event
+   */
+  async (event) => {
     try {
       const id = event?.toolCallId;
       const before = id ? snapshots.get(id) : undefined;
@@ -147,7 +177,7 @@ export default function (pi) {
         console.error(`[watch-state-sync] re-baselined ${synced.join(", ")} after ${event?.toolName ?? "tool"}`);
       }
     } catch (err) {
-      console.error(`[watch-state-sync] sync failed: ${err?.message ?? err}`);
+      console.error(`[watch-state-sync] sync failed: ${/** @type {any} */ (err)?.message ?? err}`);
     }
   });
 }

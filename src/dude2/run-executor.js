@@ -54,7 +54,7 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     DUDE_FALLBACK_MODEL_PROVIDER: cfg.fallbackModelProvider,
     DUDE_MAX_RUNTIME_MS: String(cfg.maxRuntimeMs),
     // dude2 markers the run can see for its own bookkeeping
-    DUDE2_RUN_ID: entry.runId,
+    DUDE2_RUN_ID: entry.runId ?? "",
     DUDE2_QUEUE_ID: String(entry.id),
     ...(entry.workspace ? { DUDE2_WORKSPACE: entry.workspace } : {}),
     // what caused this run. v1's notify module uses TRIGGER_TEXT in its
@@ -79,10 +79,10 @@ export function buildRunInvocation(cfg, entry, opts = {}) {
     DUDE2_REPLIES_DIR: cfg.repliesDir,
     DUDE2_QUEUE_DROP_DIR: cfg.queueDropDir,
     DUDE2_PRESENCE_DIR: cfg.presenceDir,
-    DUDE2_LOG_INDEX_DB: cfg.logIndexDb,
-    DUDE2_TASKS_FILE: cfg.tasksFile,
-    DUDE2_PROJECTS_FILE: cfg.projectsFile,
-    DUDE_PROJECTS_FILE: cfg.projectsFile,
+    DUDE2_LOG_INDEX_DB: cfg.logIndexDb ?? undefined,
+    DUDE2_TASKS_FILE: cfg.tasksFile ?? undefined,
+    DUDE2_PROJECTS_FILE: cfg.projectsFile ?? undefined,
+    DUDE_PROJECTS_FILE: cfg.projectsFile ?? undefined,
   };
   env.DUDE_LAST_RUN_FILE = cfg.lastRunFile;
 
@@ -150,8 +150,14 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
   try {
     files = fsMod
       .readdirSync(dir)
-      .filter((f) => f.endsWith(".jsonl"))
-      .map((f) => {
+      .filter(/**
+       * @param {any} f
+       */
+      (f) => f.endsWith(".jsonl"))
+      .map(/**
+       * @param {any} f
+       */
+      (f) => {
         const full = path.join(dir, f);
         let mtimeMs = 0;
         try { mtimeMs = fsMod.statSync(full).mtimeMs; } catch { /* race: ignore */ }
@@ -161,7 +167,11 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
     return undefined;
   }
   if (!files.length) return undefined;
-  files.sort((a, b) => b.mtimeMs - a.mtimeMs || b.full.localeCompare(a.full));
+  files.sort(/**
+   * @param {any} a
+   * @param {any} b
+   */
+  (a, b) => b.mtimeMs - a.mtimeMs || b.full.localeCompare(a.full));
   return files[0].full;
 }
 
@@ -169,11 +179,15 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
  * pi SessionManager.create options for a run. extracted from src/index.js so
  * the lineage wiring is unit-testable without booting pi (test seam from the
  * test plan). absent env -> {} (pi's default: no parent).
- */
+  * @param {any} env
+*/
 export function sessionCreateOptions(env = process.env) {
   return env.DUDE2_PARENT_SESSION ? { parentSession: env.DUDE2_PARENT_SESSION } : {};
 }
 
+/**
+ * @param {any} entry
+ */
 function purposeFromEntry(entry) {
   // queue entries may carry an explicit purpose marker in context lines
   // ("purpose: <name>") or use entry.runId-prefixed naming; default to the
@@ -182,7 +196,9 @@ function purposeFromEntry(entry) {
   return m ? m[1] : null;
 }
 
-/** resolve the bundled v1 dude-agent entry script (same package). */
+/** resolve the bundled v1 dude-agent entry script (same package).
+ * @returns {string}
+ */
 export function defaultV1AgentPath() {
   // src/dude2/run-executor.js -> package root/src/index.js
   return new URL("../index.js", import.meta.url).pathname;
@@ -192,6 +208,9 @@ export function defaultV1AgentPath() {
  * is this process's run finished? reads the run result file the v1 agent
  * writes on exit (src/run-result.js convention) — the dispatcher polls
  * child exit directly, so this is only a helper for tests/inspection.
+ * @param {import('../types.js').DudeConfig} cfg
+ * @param {string} _runId
+ * @returns {string}
  */
 /**
  * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg

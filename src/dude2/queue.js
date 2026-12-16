@@ -44,24 +44,26 @@ const VALID_TYPES = ["prompt", "purpose", "callback"];
  * a normalized queue entry (see `shape()` / `normalizeInput()`).
  * @typedef {Object} QueueEntry
  * @property {number} [id]
- * @property {"discord"|"wait-runner"|"file-drop"|"file-watch"|"schedule"|"api"} source
- * @property {"prompt"|"purpose"|"callback"} type
- * @property {string|null} [context]
- * @property {string|null} [runId]
- * @property {string|null} [dedupeKey]
- * @property {string|null} [channelId]
- * @property {string|null} [author]
- * @property {string|null} [parentRunId]
- * @property {string|null} [trigger]
- * @property {string[]} [args]
- * @property {string} [status]
- * @property {number} [retryCount]
- * @property {string} [createdAt]
+ * @property {string} source
+ * @property {string} type
+ * @property {string|null} context
+ * @property {string|null} runId
+ * @property {string|null} dedupeKey
+ * @property {string|null} channelId
+ * @property {string|null} author
+ * @property {string|null} parentRunId
+ * @property {string|null} trigger
+ * @property {string[]} args
+ * @property {string} status
+ * @property {number} retryCount
+ * @property {string} createdAt
  */
 
 /**
  * normalize a raw input into a queue entry shape. throws on garbage so
  * bad inputs are loud, not silently dropped.
+ * @param {import('../types.js').QueueInput} input
+ * @returns {{source:string, type:string, context:string|null, runId:string|null, dedupeKey:string|null, channelId:string|null, author:string|null, parentRunId:string|null, trigger:string|null, args:string[]}}
  */
 export function normalizeInput(input) {
   if (!input || typeof input !== "object") {
@@ -78,16 +80,25 @@ export function normalizeInput(input) {
   if (context != null && typeof context !== "string") {
     // objects/arrays render as "key: value" lines (same convention as the
     // v1 wait runner's normalizeContext)
-    context = Object.entries(context)
-      .filter(([, v]) => v != null && v !== "")
-      .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
+    context = Object.entries(/** @type {Record<string, unknown>} */ (context))
+      .filter(/**
+       * @param {any} arg0
+       */
+      ([, v]) => v != null && v !== "")
+      .map(/**
+       * @param {any} arg0
+       */
+      ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
       .join("\n") || null;
   }
   const trigger = input.trigger ?? null;
   if (trigger != null && typeof trigger !== "string") {
     throw new Error("queue input trigger must be a string when provided");
   }
-  if (input.args != null && !(Array.isArray(input.args) && input.args.every((a) => typeof a === "string"))) {
+  if (input.args != null && !(Array.isArray(input.args) && input.args.every(/**
+   * @param {any} a
+   */
+  (a) => typeof a === "string"))) {
     throw new Error("queue input args must be an array of strings when provided");
   }
   const author = input.author == null ? null : String(input.author).trim() || null;
@@ -105,13 +116,19 @@ export function normalizeInput(input) {
   };
 }
 
-/** open (and migrate) the queue db. path injectable for tests. */
+/** open (and migrate) the queue db. path injectable for tests.
+ * @param {string} dbPath
+ * @returns {import('node:sqlite').DatabaseSync}
+ */
 export function openQueue(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec(SCHEMA);
   // migrate pre-trigger databases in place (CREATE TABLE IF NOT EXISTS does
   // not add columns to an existing table)
-  const cols = db.prepare("PRAGMA table_info(queue)").all().map((c) => c.name);
+  const cols = db.prepare("PRAGMA table_info(queue)").all().map(/**
+   * @param {any} c
+   */
+  (c) => c.name);
   if (!cols.includes("trigger_text")) {
     db.exec("ALTER TABLE queue ADD COLUMN trigger_text TEXT");
   }
@@ -133,6 +150,8 @@ export function openQueue(dbPath) {
 /**
  * enqueue one normalized input. dedupeKey entries collapse: if a pending
  * entry with the same key exists, returns its id instead of duplicating.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {import('../types.js').QueueInput} input
  */
 export function enqueue(db, input) {
   const e = normalizeInput(input);
@@ -140,7 +159,7 @@ export function enqueue(db, input) {
     const existing = db
       .prepare("SELECT id FROM queue WHERE dedupe_key = ? AND status = 'pending' LIMIT 1")
       .get(e.dedupeKey);
-    if (existing) return { id: existing.id, deduped: true };
+    if (existing) return { id: /** @type {any} */ (existing).id, deduped: true };
   }
   const stmt = db.prepare(
     "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, author, trigger_text, args, parent_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -161,7 +180,10 @@ export function enqueue(db, input) {
   return { id: Number(res.lastInsertRowid), deduped: false };
 }
 
-/** next pending entry, oldest first; null when empty. does not claim. */
+/** next pending entry, oldest first; null when empty. does not claim.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @returns {import('../types.js').QueueEntry|null}
+ */
 export function peekNext(db) {
   const row = db
     .prepare("SELECT * FROM queue WHERE status = 'pending' ORDER BY id LIMIT 1")
@@ -169,7 +191,10 @@ export function peekNext(db) {
   return row ? shape(row) : null;
 }
 
-/** atomically claim the next pending entry (pending -> running). */
+/** atomically claim the next pending entry (pending -> running).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @returns {import('../types.js').QueueEntry|null}
+ */
 export function claimNext(db) {
   const row = db
     .prepare("SELECT * FROM queue WHERE status = 'pending' ORDER BY id LIMIT 1")
@@ -179,10 +204,14 @@ export function claimNext(db) {
     new Date().toISOString(),
     row.id,
   );
-  return shape({ ...row, status: "running" });
+  return shape({ .../** @type {Record<string, any>} */ (row), status: "running" });
 }
 
-/** mark an entry done with an optional result summary (string or object). */
+/** mark an entry done with an optional result summary (string or object).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @param {string|Record<string, unknown>|null} [result]
+ */
 export function complete(db, id, result = null) {
   db.prepare("UPDATE queue SET status = 'done', completed_at = ?, result = ? WHERE id = ?").run(
     new Date().toISOString(),
@@ -191,7 +220,11 @@ export function complete(db, id, result = null) {
   );
 }
 
-/** mark an entry failed but keep it inspectable (not re-queued by default). */
+/** mark an entry failed but keep it inspectable (not re-queued by default).
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @param {unknown} error
+ */
 export function fail(db, id, error) {
   db.prepare("UPDATE queue SET status = 'failed', completed_at = ?, result = ? WHERE id = ?").run(
     new Date().toISOString(),
@@ -202,7 +235,10 @@ export function fail(db, id, error) {
 
 /** requeue a claimed/failed entry back to pending (dispatcher retry).
  * increments retry_count so the dispatcher can cap retries and fail loudly
- * instead of spinning on a permanently blocked entry. returns the new count. */
+ * instead of spinning on a permanently blocked entry. returns the new count.  * @param {any} db
+ * @param {any} id
+ * @param {any} result
+*/
 export function requeue(db, id, result = null) {
   db.prepare(
     "UPDATE queue SET status = 'pending', claimed_at = NULL, retry_count = retry_count + 1, result = COALESCE(?, result) WHERE id = ?",
@@ -211,6 +247,10 @@ export function requeue(db, id, result = null) {
   return Number(row?.retry_count ?? 0);
 }
 
+/**
+ * @param {Record<string, any>} row
+ * @returns {import('../types.js').QueueEntry}
+ */
 function shape(row) {
   return {
     id: Number(row.id),
@@ -230,7 +270,10 @@ function shape(row) {
   };
 }
 
-/** deterministic dedupe key helper for callers (e.g. discord msg ids). */
+/** deterministic dedupe key helper for callers (e.g. discord msg ids).
+ * @param {string} source
+ * @param {...string} parts
+ */
 export function dedupeKeyFor(source, ...parts) {
   return `${source}:${crypto.createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 24)}`;
 }
@@ -239,6 +282,9 @@ export function dedupeKeyFor(source, ...parts) {
  * us2.1: which run should a reply in this channel re-prompt? the most
  * recent queue entry from that channel with an assigned run. null when
  * the channel has no live run mapping.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} channelId
+ * @returns {string|null}
  */
 export function latestRunForChannel(db, channelId) {
   const row = db
@@ -246,7 +292,7 @@ export function latestRunForChannel(db, channelId) {
       "SELECT run_id FROM queue WHERE channel_id = ? AND run_id IS NOT NULL ORDER BY id DESC LIMIT 1",
     )
     .get(channelId);
-  return row ? row.run_id : null;
+  return row ? /** @type {{run_id:string}} */ (row).run_id : null;
 }
 
 /**
@@ -255,7 +301,9 @@ export function latestRunForChannel(db, channelId) {
  * recovery enqueues (and maybe starts) a resume, then the next restart kills
  * that resume too. instead of enqueuing a second resume (and a second discord
  * thread), recovery reuses this entry, keeping its channel/thread.
- */
+  * @param {any} db
+ * @param {any} sessionFile
+*/
 export function findResumeForSession(db, sessionFile) {
   if (!sessionFile) return null;
   const rows = db
@@ -265,28 +313,37 @@ export function findResumeForSession(db, sessionFile) {
     .all("resume after interrupted run");
   for (const row of rows) {
     const entry = shape(row);
-    const i = entry.args.indexOf("--resume-session");
-    if (i !== -1 && entry.args[i + 1] === sessionFile) return entry;
+    const i = (entry.args ?? []).indexOf("--resume-session");
+    if (i !== -1 && (entry.args ?? [])[i + 1] === sessionFile) return entry;
   }
   return null;
 }
 
 /** reset an existing resume entry so the dispatcher retries it in place.
  * keeps the queue id (and its channel/thread) but refreshes the prompt/args
- * for the newest interruption. */
+ * for the newest interruption.  * @param {any} db
+ * @param {any} id
+ * @param {any} arg2
+*/
 export function refreshResumeEntry(db, id, { context, args, channelId = null }) {
   db.prepare(
     "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = NULL, retry_count = 0 WHERE id = ?",
   ).run(context ?? null, JSON.stringify(args ?? []), channelId, id);
 }
 
-/** persist the spawned runId onto its queue row (survives restarts). */
+/** persist the spawned runId onto its queue row (survives restarts).  * @param {any} db
+ * @param {any} queueId
+ * @param {any} runId
+*/
 export function attachRun(db, queueId, runId) {
   db.prepare("UPDATE queue SET run_id = ? WHERE id = ?").run(runId, queueId);
 }
 
 /** persist the discord thread/channel created for a queue entry, so replies
- * in that thread still map back to the session after a dispatcher restart. */
+ * in that thread still map back to the session after a dispatcher restart.  * @param {any} db
+ * @param {any} queueId
+ * @param {any} channelId
+*/
 export function attachChannel(db, queueId, channelId) {
   db.prepare("UPDATE queue SET channel_id = ? WHERE id = ?").run(channelId, queueId);
 }

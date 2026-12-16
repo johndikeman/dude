@@ -7,7 +7,7 @@ export const TYPING_REFRESH_INTERVAL_MS = 8000;
 
 /**
  * start repeatedly triggering the channel's typing indicator.
- * @param {{sendTyping: () => Promise<unknown>, id?: string}} channel - a discord.js text channel
+ * @param {{sendTyping?: () => Promise<unknown>, id?: string}} channel - a discord.js text channel
  * @param {{intervalMs?: number, log?: (msg: string) => void}} [options]
  * @returns {() => void} stop function; safe to call multiple times
  */
@@ -22,10 +22,10 @@ export function startTypingLoop(channel, options = {}) {
   let stopped = false;
   const trigger = async () => {
     try {
-      await channel.sendTyping();
+      await channel.sendTyping?.();
     } catch (e) {
       // non-fatal: rate limits / deleted channels shouldn't kill the agent
-      log(`typing: sendTyping failed: ${e?.message || e}`);
+      log(`typing: sendTyping failed: ${e instanceof Error ? e.message : e}`);
     }
   };
 

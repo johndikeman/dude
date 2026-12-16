@@ -43,6 +43,10 @@ export const PATH_SPECS = {
 };
 
 /** default config dir for a given HOME (deliberately distinct from v1) */
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {string}
+ */
 export function defaultConfigDir(env = process.env) {
   return path.join(env.HOME || "/tmp", ".config/dude2");
 }
@@ -53,9 +57,17 @@ export const DEFAULT_CONFIG_DIR = defaultConfigDir();
  * load the dude2 config from `env` (defaults to process.env).
  * every path env-overridable; every default under the dude2 config dir.
  */
+/**
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {import('../types.js').DudeConfig}
+ */
 export function loadConfig(env = process.env) {
   const configDir = env.DUDE2_CONFIG_DIR || defaultConfigDir(env);
-  const under = (...parts) => path.join(configDir, ...parts);
+  /** @param {...string} parts */
+  const under = /**
+   * @param {any} parts
+   */
+  (...parts) => path.join(configDir, ...parts);
   const cfg = {
     configDir,
     workspace: env.DUDE2_WORKSPACE || path.join(env.HOME || "/tmp", "dude2-workspace"),
@@ -139,21 +151,35 @@ export function loadConfig(env = process.env) {
   return cfg;
 }
 
-/** colon-separated path list; empty string -> []; trims blanks. */
+/** colon-separated path list; empty string -> []; trims blanks.  * @param {any} raw
+ * @param {any} dflt
+*/
 function parseDirList(raw, dflt) {
   if (raw === undefined) return dflt;
   if (raw === "") return [];
   return String(raw)
     .split(":")
-    .map((p) => p.trim())
+    .map(/**
+     * @param {any} p
+     */
+    (p) => p.trim())
     .filter(Boolean);
 }
 
+/**
+ * @param {any} raw
+ * @param {any} dflt
+ */
 function positiveInt(raw, dflt) {
   const n = Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : dflt;
 }
 
+/**
+ * @param {string|undefined} raw
+ * @param {number} dflt
+ * @returns {number}
+ */
 function nonNegativeInt(raw, dflt) {
   if (raw == null || raw === "") return dflt;
   const n = Number(raw);
@@ -165,23 +191,29 @@ function nonNegativeInt(raw, dflt) {
  * state. throws when any resolved dude2 path collides with v1's known
  * state locations (config dir, workspace, session dir, queue/state files).
  */
+/**
+ * @param {import('../types.js').DudeConfig} cfg
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {true}
+ */
 export function assertIsolation(cfg, env = process.env) {
-  const v1Paths = new Set(
-    [
-      env.HOME ? path.join(env.HOME, ".config/dude") : null,
-      env.DUDE_CONFIG_DIR,
-      env.HOME ? path.join(env.HOME, "dude-workspace") : null,
-      env.DUDE_WORKING_DIR,
-      env.PI_SESSION_DIR,
-      env.HOME ? path.join(env.HOME, ".config/dude/queue.db") : null,
-      env.HOME ? path.join(env.HOME, ".config/dude/agents-state.json") : null,
-    ].filter(Boolean),
-  );
+  const v1Paths = new Set(/** @type {string[]} */ ([
+    env.HOME ? path.join(env.HOME, ".config/dude") : null,
+    env.DUDE_CONFIG_DIR,
+    env.HOME ? path.join(env.HOME, "dude-workspace") : null,
+    env.DUDE_WORKING_DIR,
+    env.PI_SESSION_DIR,
+    env.HOME ? path.join(env.HOME, ".config/dude/queue.db") : null,
+    env.HOME ? path.join(env.HOME, ".config/dude/agents-state.json") : null,
+  ].filter(/**
+   * @param {any} p
+   */
+  (p) => p != null)));
   const mine = [
     cfg.configDir, cfg.workspace, cfg.workspacesDir, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
     cfg.watchStateFile, cfg.lastRunFile, cfg.repliesDir, cfg.queueDropDir,
     cfg.presenceDir, cfg.logIndexDb, cfg.reviewDb,
-  ];
+  ].filter((p) => p != null);
   for (const p of mine) {
     for (const v of v1Paths) {
       if (p === v || p.startsWith(v + path.sep) || v.startsWith(p + path.sep)) {
