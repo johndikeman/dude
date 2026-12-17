@@ -8,6 +8,10 @@
  *     dude2 used to wake dude1 because the old check was `author.bot`), or
  *   - is a DM.
  */
+/**
+ * @param {{referencedAuthorId?: string|null, selfId?: string|null, mentionedSelf?: boolean, isDm?: boolean}} [opts]
+ * @returns {boolean}
+ */
 export function isDudeTrigger({ referencedAuthorId = null, selfId = null, mentionedSelf = false, isDm = false } = {}) {
   if (isDm) return true;
   if (mentionedSelf) return true;

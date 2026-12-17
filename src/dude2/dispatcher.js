@@ -72,10 +72,19 @@ import {
   recordSessionRef,
 } from "./logging.js";
 
+/**
+ * @typedef {import('node:child_process').ChildProcess & {finished?: boolean}} SpawnedChild
+ * @typedef {{sendReply: (args: {channelId:string, text:string, runId?:string}) => unknown}} Gateway
+ */
+
 const cfg = loadConfig();
 
 /** single log line with a source tag, to file + stdout (sourced logging,
- * phase-1 form; full jsonl/logging system is phase 4) */
+ * phase-1 form; full jsonl/logging system is phase 4)
+ * @param {import('../types.js').DudeConfig} cfg2
+ * @param {string} source
+ * @param {string} msg
+ */
 export function logLine(cfg2, source, msg) {
   const line = `[${new Date().toISOString()}] [${source}] ${msg}`;
   console.log(line);
@@ -87,7 +96,11 @@ export function logLine(cfg2, source, msg) {
   }
 }
 
-const log = (source, msg) => logLine(cfg, source, msg);
+/** @param {string} source @param {string} msg */
+const log = /**
+ * @param {any} source
+ * @param {any} msg
+ */(source, msg) => logLine(cfg, source, msg);
 
 /**
  * recovery after an unclean dispatcher shutdown (deploy SIGTERM'ing the
@@ -109,7 +122,8 @@ const log = (source, msg) => logLine(cfg, source, msg);
  *    inert v1 one-shot file.
  *
  * idempotent: safe to call at every startup; also exported for tests.
- */
+  * @param {any} arg0
+*/
 export function recoverInterrupted({ config, db, log }) {
   // 1. presence: reconcile stale "running" registry entries (only at
   // startup — a live dispatcher tracks its own children in reapFinished)
@@ -137,7 +151,10 @@ export function recoverInterrupted({ config, db, log }) {
       const existing = findResumeForSession(db, bc.sessionFile);
       if (existing) {
         const stillRunning = existing.status === "running" &&
-          listRunning(config.agentsStateFile).some((r) => r.runId === existing.runId);
+          listRunning(config.agentsStateFile).some(/**
+           * @param {any} r
+           */
+          (r) => r.runId === existing.runId);
         if (stillRunning) {
           log("dispatcher", `interrupted-run recovery: resume #${existing.id} already running for ${bc.sessionFile}; not enqueuing another`);
         } else {
@@ -162,9 +179,9 @@ export function recoverInterrupted({ config, db, log }) {
         });
         log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
       }
-      clearBreadcrumb({ configDir: config.configDir });
+      clearBreadcrumb(config.configDir);
     } catch (e) {
-      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${e?.message || e}`);
+      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${/** @type {any} */ (e)?.message || e}`);
     }
   }
 
@@ -183,6 +200,8 @@ export function recoverInterrupted({ config, db, log }) {
  * ingest a raw discord message object into the queue. exported for the
  * gateway + e2e. discord replies in a run's thread map back to that
  * runId (us2.1); everything else is a fresh prompt.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {{channelId:string, content:string, messageId:string, author?:string|null, threadToRun?:Record<string,string>, threadContent?:string|null}} input
  */
 export function ingestDiscordMessage(db, {
   channelId,
@@ -221,11 +240,15 @@ export function ingestDiscordMessage(db, {
  * falls back to today's resume-in-thread behavior.
  *
  * exported for the real gateway; pure db/fs + registry so it is testable.
- */
+  * @param {any} arg0
+*/
 export function routeDiscordMessage({ config, db, msg }) {
   const existingRun = msg.channelId ? latestRunForChannel(db, msg.channelId) : null;
   const live = existingRun
-    ? listRunning(config.agentsStateFile).some((r) => r.runId === existingRun)
+    ? listRunning(config.agentsStateFile).some(/**
+     * @param {any} r
+     */
+    (r) => r.runId === existingRun)
     : false;
 
   const command = /^\s*(?:dude[ ,:]+)?(stop|abort|cancel)\s*$/i.exec(msg.content ?? "");
@@ -254,13 +277,15 @@ export function routeDiscordMessage({ config, db, msg }) {
  * ingest a file drop (v1 pending-stage.json pattern): {"project": "...",
  * "stage": "..."} or a freeform {context, purpose} object. the file is
  * consumed (deleted) after ingest.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string} filePath
  */
 export function ingestFileDrop(db, filePath) {
   let raw;
   try {
     raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
   } catch (e) {
-    log("dispatcher", `file drop ${filePath} unreadable: ${e?.message || e}`);
+    log("dispatcher", `file drop ${filePath} unreadable: ${e instanceof Error ? e.message : e}`);
     return null;
   }
   const entry = {
@@ -289,7 +314,8 @@ export function ingestFileDrop(db, filePath) {
  * engineering pipeline runs (purpose eng-orchestrator) get one thread per
  * project; supervisor runs without a project share the "engineering" thread.
  * non-engineering entries return null (they keep the old behavior).
- */
+  * @param {any} entry
+*/
 export function engineeringThreadKey(entry) {
   if (!entry) return null;
   const context = entry.context || "";
@@ -302,7 +328,9 @@ export function engineeringThreadKey(entry) {
   return project ? `project:${project}` : "engineering";
 }
 
-/** read/write the engineering thread registry (key -> discord channel id). */
+/** read/write the engineering thread registry (key -> discord channel id).  * @param {any} file
+ * @param {any} fsMod
+*/
 export function readEngineeringThreads(file, fsMod = fs) {
   try {
     const parsed = JSON.parse(fsMod.readFileSync(file, "utf8"));
@@ -312,6 +340,11 @@ export function readEngineeringThreads(file, fsMod = fs) {
   }
 }
 
+/**
+ * @param {any} file
+ * @param {any} threads
+ * @param {any} fsMod
+ */
 export function writeEngineeringThreads(file, threads, fsMod = fs) {
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
@@ -323,7 +356,8 @@ export function writeEngineeringThreads(file, threads, fsMod = fs) {
  * the seed (name + first message) for a one-run session thread. the initial
  * message is what discord hangs the thread off, so keep it short and useful —
  * it names the trigger, not the whole context (which can be a 100KB checklist).
- */
+  * @param {any} entry
+*/
 export function sessionThreadSeed(entry = {}) {
   const purpose = entry.context?.match(/^purpose:\s*(\S+)/m)?.[1] ?? null;
   const label = (entry.trigger?.trim() || (purpose ? `purpose ${purpose}` : null) || entry.source || "agent session")
@@ -345,7 +379,9 @@ export function sessionThreadSeed(entry = {}) {
  * (and seeds) the thread on first use, then reuses it for every later stage.
  * best-effort: a missing gateway/permission must never block the run (it just
  * falls back to the configured notify channel, as before).
- */
+  * @param {any} entry
+ * @param {any} arg1
+*/
 export async function prepareEngineeringThread(entry, { config, gateway, fsMod = fs }) {
   const key = engineeringThreadKey(entry);
   if (!key) return entry;
@@ -386,7 +422,9 @@ export async function prepareEngineeringThread(entry, { config, gateway, fsMod =
  * file-watch/schedule runs inherit or create one. engineering keeps its
  * stable per-project threads (one pipeline = one thread across stages).
  * best-effort: thread creation failure falls back to the notify channel.
- */
+  * @param {any} entry
+ * @param {any} arg1
+*/
 export async function prepareSessionThread(entry, { config, gateway, fsMod = fs }) {
   if (engineeringThreadKey(entry)) {
     return prepareEngineeringThread(entry, { config, gateway, fsMod });
@@ -423,13 +461,22 @@ export function createDispatcher({
   logDb = null, // unified logging sqlite (phase 4); auto-opened when null
 } = {}) {
   const spawnImpl = spawnRunImpl ?? spawnRun;
+  /** @type {Record<string, string>} */
   const threadToRun = {}; // channelId -> runId (us2.1 mapping)
+  /** @type {Record<string,{runId:string, child:SpawnedChild}>} */
+  /** @type {Record<string, {runId:string, child:any}>} */
   const runsByQueue = {}; // queueId -> {runId, child}
+  /** @type {Record<string,string>} */
+  /** @type {Record<string, string>} */
   const channelByRun = {}; // runId -> channelId (reply forwarding)
+  /** @type {Record<string, (() => void)|undefined>} */
   const typingByQueue = {}; // queueId -> stop function (whole-run typing)
   const logIndex = logDb ?? openLogIndex(config);
 
-  function spawnEntry(entry) {
+    /**
+   * @param {any} entry
+   */
+function spawnEntry(entry) {
     const runId = entry.runId || newRunId();
     if (!canSpawn(config.agentsStateFile, config.maxConcurrentRuns)) {
       log("dispatcher", `concurrency cap (${config.maxConcurrentRuns}) reached; requeueing #${entry.id}`);
@@ -555,7 +602,10 @@ export function createDispatcher({
     const repliesDir = config.repliesDir ?? path.join(config.configDir, "replies");
     let files = [];
     try {
-      files = fs.readdirSync(repliesDir).filter((f) => f.endsWith(".json"));
+      files = fs.readdirSync(repliesDir).filter(/**
+       * @param {any} f
+       */
+      (f) => f.endsWith(".json"));
     } catch {
       return;
     }
@@ -575,7 +625,7 @@ export function createDispatcher({
         }
         fs.unlinkSync(full);
       } catch (e) {
-        log("dispatcher", `reply file ${f} unreadable: ${e?.message || e}`);
+        log("dispatcher", `reply file ${f} unreadable: ${e instanceof Error ? e.message : e}`);
       }
     }
   }
@@ -589,7 +639,10 @@ export function createDispatcher({
     const dir = config.presenceDir ?? path.join(config.configDir, "api", "presence");
     let files = [];
     try {
-      files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+      files = fs.readdirSync(dir).filter(/**
+       * @param {any} f
+       */
+      (f) => f.endsWith(".json"));
     } catch {
       return;
     }
@@ -603,15 +656,21 @@ export function createDispatcher({
         }
         fs.unlinkSync(full);
       } catch (e) {
-        log("dispatcher", `presence file ${f} unreadable: ${e?.message || e}`);
+        log("dispatcher", `presence file ${f} unreadable: ${/** @type {any} */ (e)?.message || e}`);
       }
     }
   }
 
   /** free slots whose run is no longer live (crash/restart recovery). */
   function reapWorkspacePool() {
-    const live = new Set(listRunning(config.agentsStateFile).map((r) => r.runId));
-    const n = reapWorkspaces(db, { isRunAlive: (runId) => live.has(runId) });
+    const live = new Set(listRunning(config.agentsStateFile).map(/**
+     * @param {any} r
+     */
+    (r) => r.runId));
+    const n = reapWorkspaces(db, { isRunAlive: /**
+     * @param {any} runId
+     */
+    (runId) => live.has(runId) });
     if (n > 0) log("dispatcher", `workspace pool: quarantined ${n} slot${n === 1 ? "" : "s"} from dead runs`);
     return n;
   }
@@ -624,18 +683,27 @@ export function createDispatcher({
     reapWorkspaces: reapWorkspacePool,
     spawnRun: spawnEntry,
     threadToRun,
-    ingestDiscordMessage: (msg) => {
+    /** @param {{channelId:string, content:string, messageId:string}} msg */
+    ingestDiscordMessage: /**
+     * @param {any} msg
+     */
+    (msg) => {
       // a reply in a live run's thread is a cut-in (see routeDiscordMessage);
       // a dead run's thread falls back to a queued resume callback.
       return routeDiscordMessage({ config, db, msg });
     },
-    ingestFileDrop: (f) => ingestFileDrop(db, f),
+    /** @param {string} f */
+    ingestFileDrop: /**
+     * @param {any} f
+     */
+    (f) => ingestFileDrop(db, f),
   };
 }
 
 /** the real spawner: detached child per run (cgroup caps land in phase 1 nix).
  * stdout/stderr are piped so the dispatcher can source-tag them into the
- * unified run log (phase 4); stub spawners used in e2e may not emit them. */
+ * unified run log (phase 4); stub spawners used in e2e may not emit them.  * @param {any} inv
+*/
 export function spawnRun(inv) {
   const child = spawn(inv.cmd, inv.args, {
     env: inv.env,
@@ -646,13 +714,25 @@ export function spawnRun(inv) {
   return child;
 }
 
-/** feed run stdout/stderr lines into the unified log as pi-stdout. */
+/** feed run stdout/stderr lines into the unified log as pi-stdout.  * @param {any} config
+ * @param {any} logIndex
+ * @param {any} runId
+ * @param {any} child
+*/
 export function captureRunOutput(config, logIndex, runId, child) {
-  const drain = (stream) => {
+    /**
+   * @param {any} stream
+   */
+const drain = /**
+ * @param {any} stream
+ */(stream) => {
     if (!stream) return;
     let buf = "";
     stream.setEncoding("utf8");
-    stream.on("data", (chunk) => {
+    stream.on("data", /**
+     * @param {any} chunk
+     */
+    (chunk) => {
       buf += chunk;
       let idx;
       while ((idx = buf.indexOf("\n")) >= 0) {
@@ -666,12 +746,18 @@ export function captureRunOutput(config, logIndex, runId, child) {
   drain(child.stderr);
 }
 
-/** after a run exits, point the log at its pi session transcript. */
+/** after a run exits, point the log at its pi session transcript.  * @param {any} config
+ * @param {any} logIndex
+ * @param {any} runId
+*/
 function recordSessionRefFromDir(config, logIndex, runId) {
   const dir = path.join(config.sessionDir, runId);
   let files = [];
   try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl"));
+    files = fs.readdirSync(dir).filter(/**
+     * @param {any} f
+     */
+    (f) => f.endsWith(".jsonl"));
   } catch {
     return;
   }
@@ -715,8 +801,14 @@ if (isMain) {
     try {
       const { createGateway } = await import("./discord-gateway.js");
       const gw = await createGateway(cfg, {
-        isTrackedThread: (channelId) => Boolean(latestRunForChannel(db, channelId)),
-        onMessage: (msg) => {
+        isTrackedThread: /**
+         * @param {any} channelId
+         */
+        (channelId) => Boolean(latestRunForChannel(db, channelId)),
+        onMessage: /**
+         * @param {any} msg
+         */
+        (msg) => {
           // live run thread -> cut-in; finished run -> queued resume
           routeDiscordMessage({ config: cfg, db, msg });
         },
@@ -725,12 +817,15 @@ if (isMain) {
       stopPresence = startPresenceCycler({
         client: gw.client,
         stateFile: cfg.agentsStateFile,
-        log: (m) => log("presence", m),
+        log: /**
+         * @param {any} m
+         */
+        (m) => log("presence", m),
       });
       log("dispatcher", "discord gateway connected");
     } catch (e) {
       // graceful: presence/discord must never block dispatching
-      log("dispatcher", `discord gateway unavailable (non-fatal): ${e?.message || e}`);
+      log("dispatcher", `discord gateway unavailable (non-fatal): ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -791,12 +886,15 @@ if (isMain) {
           for (const fired of pollWatchFiles({
             cfg,
             db,
-            onObserve: (ev) => log("file-watch", `change detected in ${ev.key} (${ev.hash.slice(0, 8)}); fires in ${Math.round(cfg.fileQuietMs / 60000)}m if quiet`),
+            onObserve: /**
+             * @param {any} ev
+             */
+            (ev) => log("file-watch", `change detected in ${ev.key} (${ev.hash.slice(0, 8)}); fires in ${Math.round(cfg.fileQuietMs / 60000)}m if quiet`),
           })) {
             log("file-watch", `${fired.key} quiet period elapsed -> queue #${fired.queueId}`);
           }
         } catch (e) {
-          log("file-watch", `poll failed: ${e?.message || e}`);
+          log("file-watch", `poll failed: ${/** @type {any} */ (e)?.message || e}`);
         }
       }, cfg.fileWatchPollMs);
       watchTimer.unref?.();

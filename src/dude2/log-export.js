@@ -23,7 +23,8 @@ import fs from "fs";
 import path from "path";
 import { runEntries as defaultEntriesFn } from "./logging.js";
 
-/** build one langfuse-ish trace record for a run. */
+/** build one langfuse-ish trace record for a run.  * @param {any} arg0
+*/
 export function buildTrace({ runId, purpose = null, startedAt = null, metadata = {} }) {
   return {
     id: `trace-${runId}`,
@@ -34,9 +35,14 @@ export function buildTrace({ runId, purpose = null, startedAt = null, metadata =
   };
 }
 
-/** build langfuse-ish observation records from a run's log entries. */
+/** build langfuse-ish observation records from a run's log entries.  * @param {any} arg0
+*/
 export function buildObservations({ runId, entries = [] }) {
-  return entries.map((e, i) => ({
+  return entries.map(/**
+   * @param {any} e
+   * @param {any} i
+   */
+  (e, i) => ({
     id: `obs-${runId}-${e.id ?? i}`,
     traceId: `trace-${runId}`,
     timestamp: e.ts,
@@ -49,11 +55,18 @@ export function buildObservations({ runId, entries = [] }) {
 /**
  * export a single run. tries supabase REST when configured; falls back to
  * writing JSONL files under the export dir. returns where it went.
- */
+  * @param {any} cfg
+ * @param {any} db
+ * @param {any} runId
+ * @param {any} arg3
+*/
 export async function exportRun(cfg, db, runId, { listRunsFn = null, entriesFn = null, fetchImpl = fetch } = {}) {
   const runs = listRunsFn ? listRunsFn(db, {}) : [];
   const entries = entriesFn ? entriesFn(db, runId, {}) : db ? defaultEntriesFn(db, runId, {}) : [];
-  const run = runs.find((r) => r.run_id === runId) ?? null;
+  const run = runs.find(/**
+   * @param {any} r
+   */
+  (r) => r.run_id === runId) ?? null;
   const trace = buildTrace({ runId, purpose: run?.purpose ?? null, startedAt: run?.started_at ?? null });
   const observations = buildObservations({ runId, entries });
 
@@ -80,9 +93,15 @@ export async function exportRun(cfg, db, runId, { listRunsFn = null, entriesFn =
   return { target: "disk", file, observations: observations.length };
 }
 
-/** export every completed run (backfill / scheduled exporter pass). */
+/** export every completed run (backfill / scheduled exporter pass).  * @param {any} cfg
+ * @param {any} db
+ * @param {any} fns
+*/
 export async function exportAll(cfg, db, fns = {}) {
-  const runs = (fns.listRunsFn ?? ((d) => d.prepare("SELECT run_id FROM runs WHERE ended_at IS NOT NULL").all()))(db);
+  const runs = (fns.listRunsFn ?? (/**
+   * @param {any} d
+   */
+  (d) => d.prepare("SELECT run_id FROM runs WHERE ended_at IS NOT NULL").all()))(db);
   const out = [];
   for (const r of runs) {
     out.push(await exportRun(cfg, db, r.run_id, fns));

@@ -55,6 +55,9 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+/**
+ * @param {any} row
+ */
 function shape(row) {
   if (!row) return null;
   return {
@@ -211,6 +214,7 @@ export function reapWorkspaces(db, { isRunAlive = () => false } = {}) {
     let count = 0;
     for (const raw of rows) {
       const row = shape(raw);
+      if (!row) continue;
       let alive = false;
       try { alive = row.runId ? isRunAlive(row.runId) : false; } catch { alive = false; }
       if (alive) continue;

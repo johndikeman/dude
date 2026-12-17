@@ -71,13 +71,26 @@ CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at);
 CREATE INDEX IF NOT EXISTS idx_items_session ON items(session_id, idx);
 `;
 
+/**
+ * @param {any} db
+ * @param {any} table
+ * @param {any} column
+ * @param {any} ddl
+ */
 function ensureColumn(db, table, column, ddl) {
-  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(/**
+   * @param {any} c
+   */
+  (c) => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 
-/** open (and create/migrate) the review db; returns DatabaseSync. */
-export function openReviewDb(cfg, { fsMod = fs, openDb = (file) => new DatabaseSync(file) } = {}) {
+/** open (and create/migrate) the review db; returns DatabaseSync.  * @param {any} cfg
+ * @param {any} arg1
+*/
+export function openReviewDb(cfg, { fsMod = fs, openDb = /**
+ * @param {any} file
+ */(file) => new DatabaseSync(file) } = {}) {
   const file = cfg.reviewDb ?? path.join(cfg.configDir ?? ".", "review", "review.db");
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
   const db = openDb(file);
@@ -102,10 +115,26 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = (file) => new DatabaseS
   return db;
 }
 
+/**
+ * @param {any} cfg
+ * @param {any} fsMod
+ */
 function scanFiles(cfg, fsMod) {
+  /** @type {any[]} */
   const found = [];
   const seen = new Set();
-  const walk = (root, source, recursive, baseRoot = root) => {
+    /**
+   * @param {any} root
+   * @param {any} source
+   * @param {any} recursive
+   * @param {any} baseRoot
+   */
+const walk = /**
+ * @param {any} root
+ * @param {any} source
+ * @param {any} recursive
+ * @param {any} baseRoot
+ */(root, source, recursive, baseRoot = root) => {
     let names = [];
     try {
       names = fsMod.readdirSync(root);
@@ -136,14 +165,19 @@ function scanFiles(cfg, fsMod) {
   return found;
 }
 
-/** read parent lineage out of the run-log index, best effort. */
+/** read parent lineage out of the run-log index, best effort.  * @param {any} cfg
+ * @param {any} openDb
+*/
 function parentRuns(cfg, openDb) {
   const out = new Map();
   if (!cfg.logIndexDb) return out;
   let db;
   try {
     db = openDb(cfg.logIndexDb);
-    const cols = db.prepare("PRAGMA table_info(runs)").all().map((c) => c.name);
+    const cols = db.prepare("PRAGMA table_info(runs)").all().map(/**
+     * @param {any} c
+     */
+    (c) => c.name);
     if (!cols.includes("parent_run_id")) return out;
     const rows = db.prepare("SELECT run_id, parent_run_id, parent_session_id FROM runs").all();
     for (const r of rows) out.set(r.run_id, r);
@@ -156,14 +190,25 @@ function parentRuns(cfg, openDb) {
 /**
  * scan + parse changed session files, upsert, prune deleted. returns
  * { parsed, skipped, pruned, total } so tests can assert no re-parse.
- */
-export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb = (f) => new DatabaseSync(f) } = {}) {
+  * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+*/
+export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb = /**
+ * @param {any} f
+ */(f) => new DatabaseSync(f) } = {}) {
   const files = scanFiles(cfg, fsMod);
   const parents = parentRuns(cfg, openDb);
   const existing = new Map(
-    db.prepare("SELECT session_id, path, mtime, size, parser_version FROM sessions").all().map((r) => [r.path, r]),
+    db.prepare("SELECT session_id, path, mtime, size, parser_version FROM sessions").all().map(/**
+     * @param {any} r
+     */
+    (r) => [r.path, r]),
   );
-  const scanned = new Set(files.map((f) => f.path));
+  const scanned = new Set(files.map(/**
+   * @param {any} f
+   */
+  (f) => f.path));
   let parsed = 0;
   let skipped = 0;
 
@@ -246,7 +291,11 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
     const insert = db.prepare(
       "INSERT INTO items (session_id, item_id, idx, kind, ts, cost_usd, model, preview_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
-    result.items.forEach((item, idx) => {
+    result.items.forEach(/**
+     * @param {any} item
+     * @param {any} idx
+     */
+    (item, idx) => {
       insert.run(
         result.sessionId,
         item.id,
@@ -286,23 +335,33 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
  * syncSessions is synchronous, so an interval tick and a request-triggered
  * sync can never interleave in node's event loop. a throwing scan is logged
  * and swallowed: a broken file must not take the server (or the timer) down.
- */
+  * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+*/
 export function startSessionSync(
   cfg,
   db,
   {
     fsMod = fs,
     parse = parseSession,
-    openDb = (f) => new DatabaseSync(f),
+    openDb = /**
+     * @param {any} f
+     */
+    (f) => new DatabaseSync(f),
     intervalMs = 30_000,
     minGapMs = 10_000,
     now = () => Date.now(),
     setIntervalFn = setInterval,
     clearIntervalFn = clearInterval,
-    onError = (e) => console.error(`dude2-reviewer: session sync failed: ${e?.message || e}`),
+    onError = /**
+     * @param {any} e
+     */
+    (e) => console.error(`dude2-reviewer: session sync failed: ${e?.message || e}`),
   } = {},
 ) {
   let lastSyncAt = now();
+  /** @type {any} */
   let lastResult = null;
 
   const run = () => {
@@ -311,7 +370,12 @@ export function startSessionSync(
     return lastResult;
   };
 
-  const maybeSync = (minGap = minGapMs) => {
+    /**
+   * @param {any} minGap
+   */
+const maybeSync = /**
+ * @param {any} minGap
+ */(minGap = minGapMs) => {
     if (now() - lastSyncAt < minGap) return null;
     try {
       return run();
@@ -344,6 +408,10 @@ export function startSessionSync(
   };
 }
 
+/**
+ * @param {any} row
+ * @param {any} total
+ */
 export function progressOf(row, total = row?.item_count ?? 0) {
   const count = Math.max(0, Number(total) || 0);
   const rawIndex = Number.isInteger(row?.progress_index) ? row.progress_index : null;
@@ -360,6 +428,9 @@ export function progressOf(row, total = row?.item_count ?? 0) {
   };
 }
 
+/**
+ * @param {any} row
+ */
 function shapeSession(row) {
   if (!row) return null;
   return {
@@ -392,14 +463,24 @@ function shapeSession(row) {
   };
 }
 
+/**
+ * @param {any} db
+ * @param {any} sessionId
+ */
 function shapeItems(db, sessionId) {
   const annotations = new Map(
-    db.prepare("SELECT * FROM item_annotations WHERE session_id = ?").all(sessionId).map((a) => [a.item_id, a]),
+    db.prepare("SELECT * FROM item_annotations WHERE session_id = ?").all(sessionId).map(/**
+     * @param {any} a
+     */
+    (a) => [a.item_id, a]),
   );
   return db
     .prepare("SELECT * FROM items WHERE session_id = ? ORDER BY idx")
     .all(sessionId)
-    .map((row) => {
+    .map(/**
+     * @param {any} row
+     */
+    (row) => {
       const item = JSON.parse(row.preview_json);
       const ann = annotations.get(row.item_id);
       return {
@@ -411,12 +492,21 @@ function shapeItems(db, sessionId) {
     });
 }
 
+/**
+ * @param {any} db
+ * @param {any} sessionId
+ */
 export function getSession(db, sessionId) {
   const session = shapeSession(db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId));
   if (!session) return null;
   return { session, items: shapeItems(db, sessionId) };
 }
 
+/**
+ * @param {any} db
+ * @param {any} sessionId
+ * @param {any} itemId
+ */
 export function getItem(db, sessionId, itemId) {
   const row = db
     .prepare("SELECT * FROM items WHERE session_id = ? AND item_id = ?")
@@ -433,6 +523,10 @@ export function getItem(db, sessionId, itemId) {
   };
 }
 
+/**
+ * @param {any} db
+ * @param {any} arg1
+ */
 export function listSessions(
   db,
   { query = null, sort = "newest", needsReview = false, before = null, after = null, only = null, hash = null } = {},
@@ -443,22 +537,41 @@ export function listSessions(
   let sessions = all;
   if (query) {
     const q = query.toLowerCase();
-    sessions = sessions.filter((s) =>
+    sessions = sessions.filter(/**
+     * @param {any} s
+     */
+    (s) =>
       `${s.sessionId} ${s.runId ?? ""} ${(s.models ?? []).join(" ")} ${(s.dudeVersions ?? []).join(" ")}`
         .toLowerCase()
         .includes(q),
     );
   }
-  if (needsReview) sessions = sessions.filter((s) => !s.reviewed);
+  if (needsReview) sessions = sessions.filter(/**
+   * @param {any} s
+   */
+  (s) => !s.reviewed);
   if (before || after || only || hash) {
-    const allowed = new Set(filterByHash(all, { before, after, only, contains: hash }).map((s) => s.sessionId));
-    sessions = sessions.filter((s) => allowed.has(s.sessionId));
+    const allowed = new Set(filterByHash(all, { before, after, only, contains: hash }).map(/**
+     * @param {any} s
+     */
+    (s) => s.sessionId));
+    sessions = sessions.filter(/**
+     * @param {any} s
+     */
+    (s) => allowed.has(s.sessionId));
   }
   return sessions;
 }
 
+/**
+ * @param {any} db
+ * @param {any} sessions
+ */
 export function buildTree(db, sessions = listSessions(db, {})) {
-  const byId = new Map(sessions.map((s) => [s.sessionId, s]));
+  const byId = new Map(sessions.map(/**
+   * @param {any} s
+   */
+  (s) => [s.sessionId, s]));
   const byRun = new Map();
   for (const s of sessions) if (s.runId && !byRun.has(s.runId)) byRun.set(s.runId, s);
   const children = new Map();
@@ -478,7 +591,12 @@ export function buildTree(db, sessions = listSessions(db, {})) {
       roots.push(s);
     }
   }
-  const node = (s) => ({ session: s, children: (children.get(s.sessionId) ?? []).map(node) });
+    /**
+   * @param {any} s
+   */
+const node = /**
+ * @param {any} s
+ */(s) => ({ session: s, children: (children.get(s.sessionId) ?? []).map(node) });
   return roots.map(node);
 }
 
@@ -486,17 +604,29 @@ export function buildTree(db, sessions = listSessions(db, {})) {
  * Same tree shape as buildTree, but nodes carry only session ids. The overview
  * endpoint already sends the full session list, so repeating every session in
  * the tree roughly doubles the initial payload.
- */
+  * @param {any} db
+ * @param {any} sessions
+*/
 export function buildTreeRefs(db, sessions = listSessions(db, {})) {
-  const refs = (nodes) =>
-    nodes.map((node) => ({
+    /**
+   * @param {any} nodes
+   */
+const refs = /**
+ * @param {any} nodes
+ */(nodes) =>
+    nodes.map(/**
+     * @param {any} node
+     */
+    (node) => ({
       id: node.session.sessionId,
       children: refs(node.children),
     }));
   return refs(buildTree(db, sessions));
 }
 
-/** one request for the reviewer's initial screen: list + compact tree + stats. */
+/** one request for the reviewer's initial screen: list + compact tree + stats.  * @param {any} db
+ * @param {any} opts
+*/
 export function overview(db, opts = {}) {
   const sessions = listSessions(db, opts);
   return {
@@ -510,11 +640,21 @@ export function overview(db, opts = {}) {
  * Flatten the tree into the exact order the reviewer renders it, each row
  * carrying its indentation depth. Used by the streaming overview so the
  * browser can paint top-to-bottom before the whole payload has arrived.
- */
+  * @param {any} db
+ * @param {any} opts
+*/
 export function overviewRows(db, opts = {}) {
   const sessions = listSessions(db, opts);
+  /** @type {any[]} */
   const rows = [];
-  const walk = (nodes, depth = 0) => {
+    /**
+   * @param {any} nodes
+   * @param {any} depth
+   */
+const walk = /**
+ * @param {any} nodes
+ * @param {any} depth
+ */(nodes, depth = 0) => {
     for (const node of nodes) {
       rows.push({ session: node.session, depth });
       walk(node.children, depth + 1);
@@ -529,6 +669,9 @@ export function overviewRows(db, opts = {}) {
   };
 }
 
+/**
+ * @param {any} rating
+ */
 function validateRating(rating) {
   if (rating == null) return null;
   const n = Number(rating);
@@ -609,7 +752,10 @@ export function annotateItem(db, sessionId, itemId, { rating, tags, note } = {})
     .get(sessionId, itemId);
   if (!item) return null;
   const r = validateRating(rating);
-  const cleanTags = Array.isArray(tags) ? tags.filter((t) => ALLOWED_TAGS.has(t)) : [];
+  const cleanTags = Array.isArray(tags) ? tags.filter(/**
+   * @param {any} t
+   */
+  (t) => ALLOWED_TAGS.has(t)) : [];
   db.prepare(
     `INSERT INTO item_annotations (session_id, item_id, rating, tags_json, note, created_at)
      VALUES (?, ?, ?, ?, ?, ?)
@@ -622,8 +768,13 @@ export function annotateItem(db, sessionId, itemId, { rating, tags, note } = {})
 /**
  * mirror the session rating into logs/index.db runs.rating/annotation so the
  * old viewer/exports stay consistent. best-effort: any failure is swallowed.
- */
-export function mirrorToRunLogs(cfg, session, { openDb = (f) => new DatabaseSync(f) } = {}) {
+  * @param {any} cfg
+ * @param {any} session
+ * @param {any} arg2
+*/
+export function mirrorToRunLogs(cfg, session, { openDb = /**
+ * @param {any} f
+ */(f) => new DatabaseSync(f) } = {}) {
   if (!cfg?.logIndexDb || !session?.runId) return false;
   try {
     const db = openDb(cfg.logIndexDb);
@@ -638,6 +789,9 @@ export function mirrorToRunLogs(cfg, session, { openDb = (f) => new DatabaseSync
   }
 }
 
+/**
+ * @param {any} db
+ */
 export function stats(db) {
   const row = db
     .prepare(

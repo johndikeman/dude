@@ -36,6 +36,8 @@ export function listPurposes(dir = PURPOSES_DIR) {
  * load a purpose config by name.
  * @returns {Promise<{name:string, description:string, prompt:string, skillPaths:string[]}|null>}
  *          null for the default (no --purpose flag) invocation
+ * @param {string|null|undefined} name
+ * @param {string} [dir]
  */
 export async function loadPurpose(name, dir = PURPOSES_DIR, context = "") {
   if (!name) return null;
@@ -63,6 +65,8 @@ export async function loadPurpose(name, dir = PURPOSES_DIR, context = "") {
 /**
  * parse cli args for --purpose <name> and --context <text>.
  * returns { purpose, context }
+ * @param {string[]} [argv]
+ * @returns {{purpose:string|null, context:string|null}}
  */
 export function parsePurposeArgs(argv = process.argv) {
   let purpose = null;

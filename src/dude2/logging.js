@@ -48,7 +48,8 @@ CREATE INDEX IF NOT EXISTS idx_log_source ON log_entries(source);
 
 export const SOURCES = ["dispatcher", "pi-stdout", "pi-session", "agent"];
 
-/** local-time ISO with offset (objective: "time(LOCAL)"). */
+/** local-time ISO with offset (objective: "time(LOCAL)").  * @param {any} d
+*/
 export function localIso(d = new Date()) {
   const off = -d.getTimezoneOffset();
   const sign = off >= 0 ? "+" : "-";
@@ -58,7 +59,9 @@ export function localIso(d = new Date()) {
   // note: iso core stays sortable; the trailing offset makes locality explicit
 }
 
-/** open (creating if needed) the log index db at cfg.logDir/index.db. */
+/** open (creating if needed) the log index db at cfg.logDir/index.db.  * @param {any} cfg
+ * @param {any} dbPath
+*/
 export function openLogIndex(cfg, dbPath = null) {
   const file = dbPath ?? cfg.logIndexDb ?? path.join(cfg.logDir, "index.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -66,7 +69,10 @@ export function openLogIndex(cfg, dbPath = null) {
   db.exec(SCHEMA);
   // migrate pre-lineage databases in place (CREATE TABLE IF NOT EXISTS does
   // not add columns to an existing runs table)
-  const runCols = db.prepare("PRAGMA table_info(runs)").all().map((c) => c.name);
+  const runCols = db.prepare("PRAGMA table_info(runs)").all().map(/**
+   * @param {any} c
+   */
+  (c) => c.name);
   if (!runCols.includes("parent_run_id")) db.exec("ALTER TABLE runs ADD COLUMN parent_run_id TEXT");
   if (!runCols.includes("parent_session_id")) db.exec("ALTER TABLE runs ADD COLUMN parent_session_id TEXT");
   if (!runCols.includes("rating")) db.exec("ALTER TABLE runs ADD COLUMN rating INTEGER");
@@ -74,7 +80,9 @@ export function openLogIndex(cfg, dbPath = null) {
   return db;
 }
 
-/** the per-run jsonl file path. */
+/** the per-run jsonl file path.  * @param {any} cfg
+ * @param {any} runId
+*/
 export function runLogPath(cfg, runId) {
   return path.join(cfg.logDir, "runs", `${runId}.jsonl`);
 }
@@ -82,7 +90,11 @@ export function runLogPath(cfg, runId) {
 /**
  * append one sourced entry: writes the run's jsonl AND upserts into the
  * sqlite index. best-effort — logging must never crash dispatch.
- */
+  * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+ * @param {any} fsMod
+*/
 export function appendEntry(cfg, db, { runId, source, kind = null, text = "", file = null }, fsMod = fs) {
   const entry = { ts: localIso(), runId, source, kind, text: String(text ?? "").slice(0, 64_000), file };
   try {
@@ -99,7 +111,10 @@ export function appendEntry(cfg, db, { runId, source, kind = null, text = "", fi
   return entry;
 }
 
-/** record run start/exit in the runs table + sourced dispatcher entries. */
+/** record run start/exit in the runs table + sourced dispatcher entries.  * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+*/
 export function recordRunStart(cfg, db, { runId, purpose = null, sessionFile = null, parentRunId = null, parentSessionId = null }) {
   try {
     if (db) {
@@ -119,6 +134,11 @@ export function recordRunStart(cfg, db, { runId, purpose = null, sessionFile = n
   });
 }
 
+/**
+ * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+ */
 export function recordRunEnd(cfg, db, { runId, exitCode = null, endedAt = null }) {
   try {
     if (db) {
@@ -137,7 +157,10 @@ export function recordRunEnd(cfg, db, { runId, exitCode = null, endedAt = null }
   });
 }
 
-/** point at the pi session transcript for this run (pi-session source). */
+/** point at the pi session transcript for this run (pi-session source).  * @param {any} cfg
+ * @param {any} db
+ * @param {any} arg2
+*/
 export function recordSessionRef(cfg, db, { runId, sessionFile }) {
   return appendEntry(cfg, db, {
     runId,
@@ -148,7 +171,9 @@ export function recordSessionRef(cfg, db, { runId, sessionFile }) {
   });
 }
 
-/** list runs for the viewer: newest first, with entry counts. */
+/** list runs for the viewer: newest first, with entry counts.  * @param {any} db
+ * @param {any} arg1
+*/
 export function listRuns(db, { limit = 100 } = {}) {
   return db
     .prepare(
@@ -159,7 +184,10 @@ export function listRuns(db, { limit = 100 } = {}) {
     .all(limit);
 }
 
-/** entries for one run, optionally filtered by source. */
+/** entries for one run, optionally filtered by source.  * @param {any} db
+ * @param {any} runId
+ * @param {any} arg2
+*/
 export function runEntries(db, runId, { source = null, limit = 1000 } = {}) {
   if (source) {
     return db
@@ -169,7 +197,10 @@ export function runEntries(db, runId, { source = null, limit = 1000 } = {}) {
   return db.prepare("SELECT * FROM log_entries WHERE run_id = ? ORDER BY id LIMIT ?").all(runId, limit);
 }
 
-/** add a human rating/annotation to a run (viewer + audit use). */
+/** add a human rating/annotation to a run (viewer + audit use).  * @param {any} db
+ * @param {any} runId
+ * @param {any} arg2
+*/
 export function annotateRun(db, runId, { rating = null, annotation = null }) {
   try {
     db.exec("ALTER TABLE runs ADD COLUMN rating INTEGER");

@@ -13,7 +13,8 @@
  * tested. the actual orchestration happens in the agent loop.
  */
 
-/** per-stage briefs — personalized, opinionated, oversharing. */
+/** per-stage briefs — personalized, opinionated, oversharing.
+ * @type {Record<string, {label:string, victory:string, instructions:string[]}>} */
 export const STAGE_BRIEFS = {
   gather: {
     label: "gather (research)",
@@ -63,7 +64,8 @@ export const STAGE_BRIEFS = {
  * generous context overshare (objective, design, test plan excerpts are
  * expected to be inline in the project doc — we point at it hard and
  * inline the critical state).
- */
+  * @param {any} arg0
+*/
 export function buildStageContext({ project, stage, projectDocPath, pipelineLine, extraContext = "" }) {
   const brief = STAGE_BRIEFS[stage];
   if (!brief) throw new Error(`unknown stage "${stage}" (valid: ${Object.keys(STAGE_BRIEFS).join(", ")})`);
@@ -76,7 +78,11 @@ export function buildStageContext({ project, stage, projectDocPath, pipelineLine
     ``,
     `=== YOUR STAGE BRIEF (personalized — do exactly this) ===`,
     `label: ${brief.label}`,
-    ...brief.instructions.map((l, i) => `${i + 1}. ${l}`),
+    ...brief.instructions.map(/**
+     * @param {any} l
+     * @param {any} i
+     */
+    (l, i) => `${i + 1}. ${l}`),
     ``,
     `=== VICTORY CONDITION (callback owed when met) ===`,
     brief.victory,

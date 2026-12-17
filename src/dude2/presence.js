@@ -21,17 +21,32 @@ export const IDLE_LINES = [
 ];
 
 /** build one presence line from the registry state. run notes from the
- * dude2-api discord_presence tool win over the generic purpose line. */
+ * dude2-api discord_presence tool win over the generic purpose line.  * @param {any} state
+*/
 export function presenceText(state) {
-  const running = (state?.runs ?? []).filter((r) => r.status === "running");
+  const running = (state?.runs ?? []).filter(/**
+   * @param {any} r
+   */
+  (r) => r.status === "running");
   if (running.length === 0) return pick(IDLE_LINES);
-  const noted = running.find((r) => r.note);
+  const noted = running.find(/**
+   * @param {any} r
+   */
+  (r) => r.note);
   if (noted && running.length === 1) return noted.note;
-  const names = running.map((r) => r.purpose || r.runId);
+  const names = running.map(/**
+   * @param {any} r
+   */
+  (r) => r.purpose || r.runId);
   if (running.length === 1) return `herding 1 agent (${names[0]})`;
   return `herding ${running.length} agents (${names.slice(0, 2).join(", ")}${running.length > 2 ? ", ..." : ""})`;
 }
 
+/**
+ * @template T
+ * @param {T[]} arr
+ * @returns {T}
+ */
 function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)] ?? arr[0];
 }
@@ -41,7 +56,7 @@ function pick(arr) {
  * client: { user: { setActivity(text, opts) } } — discord.js client or
  * an e2e stub. never throws.
  * @param {{
- *   client?: { user?: { setActivity?: (text: string, opts?: object) => unknown } },
+ *   client?: { user?: { setActivity?: (text: string, opts?: object) => unknown } | null } | null,
  *   stateFile?: string,
  *   intervalMs?: number,
  *   setIntervalFn?: typeof setInterval,

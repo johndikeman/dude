@@ -1,4 +1,5 @@
-/** staged engineering pipeline; each stage forcibly loads its own standing orders. */
+/** staged engineering pipeline; each stage forcibly loads its own standing orders.
+ * @type {Record<string, string>} */
 export const STAGE_SKILLS = {
   gather: "engineering-gather",
   "testing-design": "engineering-testing-design",
@@ -6,6 +7,9 @@ export const STAGE_SKILLS = {
   test: "engineering-test",
 };
 
+/**
+ * @param {any} context
+ */
 export function skillsForContext(context = "") {
   const stage = context.match(/(?:^|\s)stage[:=]\s*(gather|testing-design|implement|test)(?:\s|$)/m)?.[1];
   if (!stage) return ["dude2-orchestrator"];
