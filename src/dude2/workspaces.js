@@ -22,6 +22,10 @@
 import fs from "fs";
 import path from "path";
 
+/** @typedef {import("node:sqlite").DatabaseSync} DatabaseSync */
+/** @typedef {typeof import("node:fs")} FsModule */
+/** @typedef {Record<string, import("node:sqlite").SQLOutputValue>} SqlRow */
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS workspaces (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -45,7 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_workspaces_run ON workspaces(run_id);
  */
 
 /** create/migrate the pool table on the queue db connection.
- * @param {any} db */
+ * @param {DatabaseSync} db
+ */
 export function ensureWorkspaceTable(db) {
   db.exec(SCHEMA);
   return db;
@@ -56,26 +61,30 @@ function nowIso() {
 }
 
 /**
- * @param {any} row
+ * @param {SqlRow|null|undefined} row
+ * @returns {Workspace|null}
  */
 function shape(row) {
   if (!row) return null;
+  const str = (v) => (v == null ? null : String(v));
   return {
     id: Number(row.id),
-    path: row.path,
-    state: row.state,
-    runId: row.run_id ?? null,
-    reservedAt: row.reserved_at ?? null,
-    releasedAt: row.released_at ?? null,
-    lastUsedAt: row.last_used_at ?? null,
+    path: String(row.path),
+    state: String(row.state),
+    runId: str(row.run_id),
+    reservedAt: str(row.reserved_at),
+    releasedAt: str(row.released_at),
+    lastUsedAt: str(row.last_used_at),
     dirty: Boolean(row.dirty),
-    note: row.note ?? null,
+    note: str(row.note),
   };
 }
 
 /**
- * @param {any} db
- * @param {() => any} fn
+ * @template T
+ * @param {DatabaseSync} db
+ * @param {() => T} fn
+ * @returns {T}
  */
 function inTransaction(db, fn) {
   db.exec("BEGIN IMMEDIATE");
@@ -90,7 +99,7 @@ function inTransaction(db, fn) {
 }
 
 /** next unused slot name under root (`slot-1`, `slot-2`, ...).
- * @param {any} db
+ * @param {DatabaseSync} db
  * @param {string} root
  * @param {typeof fs} fsMod
  */
@@ -98,7 +107,7 @@ function nextSlotPath(db, root, fsMod) {
   const rows = db.prepare("SELECT path FROM workspaces").all();
   let max = 0;
   for (const row of rows) {
-    const m = /^slot-(\d+)$/.exec(path.basename(row.path));
+    const m = /^slot-(\d+)$/.exec(path.basename(String(row.path)));
     if (m) max = Math.max(max, Number(m[1]));
   }
   let n = max + 1;
@@ -118,9 +127,9 @@ function nextSlotPath(db, root, fsMod) {
  * idempotent: reserving the same runId twice returns its existing slot.
  */
 /**
- * @param {any} db
- * @param {{ root: string, runId: string, fsMod?: typeof fs }} opts
- * @returns {any}
+ * @param {DatabaseSync} db
+ * @param {{ root: string, runId: string, fsMod?: FsModule }} arg1
+ * @returns {Workspace & {reused:boolean}}
  */
 export function reserveWorkspace(db, { root, runId, fsMod = fs }) {
   if (!root) throw new Error("reserveWorkspace: root is required");
@@ -130,7 +139,7 @@ export function reserveWorkspace(db, { root, runId, fsMod = fs }) {
 
   return inTransaction(db, () => {
     const existing = shape(db.prepare("SELECT * FROM workspaces WHERE run_id = ? AND state = 'reserved'").get(runId));
-    if (existing) return { ...existing, reused: false };
+    if (existing) return { .../** @type {Workspace} */ (existing), reused: false };
 
     const reusable = shape(
       db
@@ -157,7 +166,7 @@ export function reserveWorkspace(db, { root, runId, fsMod = fs }) {
       ).run(slot, runId, ts, ts);
       row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(Number(res.lastInsertRowid));
     }
-    return { ...shape(row), reused: Boolean(reusable) };
+    return { .../** @type {Workspace} */ (shape(row)), reused: Boolean(reusable) };
   });
 }
 
@@ -167,8 +176,8 @@ export function reserveWorkspace(db, { root, runId, fsMod = fs }) {
  * else marks it dirty/quarantined.
  */
 /**
- * @param {any} db
- * @param {{ runId: string, exitCode?: number, note?: string|null, fsMod?: typeof fs }} opts
+ * @param {DatabaseSync} db
+ * @param {{ runId: string, exitCode?: number, note?: string|null, fsMod?: FsModule }} arg1
  * @returns {Workspace|null}
  */
 export function releaseWorkspace(db, { runId, exitCode = 0, note = null }) {
@@ -198,13 +207,13 @@ export function releaseWorkspace(db, { runId, exitCode = 0, note = null }) {
 }
 
 /**
- * crash recovery: any slot still reserved by a run the caller says is dead
+ * crash recovery slot still reserved by a run the caller says is dead
  * becomes dirty (we cannot know whether mid-write state is safe to reuse).
  * called on dispatcher startup and periodically; returns the reaped count.
  */
 /**
- * @param {any} db
- * @param {{ isRunAlive?: (runId: string) => boolean }} [opts]
+ * @param {DatabaseSync} db
+ * @param {{ isRunAlive?: (runId: string) => boolean }} [arg1]
  * @returns {number}
  */
 export function reapWorkspaces(db, { isRunAlive = () => false } = {}) {
@@ -230,7 +239,7 @@ export function reapWorkspaces(db, { isRunAlive = () => false } = {}) {
 
 /** the slot currently reserved by a run, or null. */
 /**
- * @param {any} db
+ * @param {DatabaseSync} db
  * @param {string} runId
  * @returns {Workspace|null}
  */
@@ -244,7 +253,6 @@ export function workspaceForRun(db, runId) {
 
 /** inspect the whole pool (tests / ops). */
 /**
- * @param {any} db
  * @returns {Workspace[]}
  */
 export function listWorkspaces(db) {

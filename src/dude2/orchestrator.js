@@ -64,7 +64,6 @@ export const STAGE_BRIEFS = {
  * generous context overshare (objective, design, test plan excerpts are
  * expected to be inline in the project doc — we point at it hard and
  * inline the critical state).
-  * @param {any} arg0
 */
 export function buildStageContext({ project, stage, projectDocPath, pipelineLine, extraContext = "" }) {
   const brief = STAGE_BRIEFS[stage];
@@ -79,8 +78,6 @@ export function buildStageContext({ project, stage, projectDocPath, pipelineLine
     `=== YOUR STAGE BRIEF (personalized — do exactly this) ===`,
     `label: ${brief.label}`,
     ...brief.instructions.map(/**
-     * @param {any} l
-     * @param {any} i
      */
     (l, i) => `${i + 1}. ${l}`),
     ``,

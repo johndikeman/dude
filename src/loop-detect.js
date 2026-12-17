@@ -55,7 +55,6 @@ export function createToolLoopDetector({ window = LOOP_WINDOW, threshold = LOOP_
     /**
      * record one tool execution start.
      * @param {string} toolName
-     * @param {any} args
      * @returns {{isLoop: boolean, repeats: number, signature: string}}
      *   repeats = how many times the *current* signature appears in the window
      */

@@ -443,7 +443,7 @@ ${contextBlock(descriptor, context, { label: "run context" })}
 `;
 }
 
-/** @type {Record<string, (opts: any) => string>} */
+/** @type {Record<string, (opts) => string>} */
 const TEMPLATES = {
   "task-watch": taskWatchPrompt,
   "project-watch": purposePrompt,

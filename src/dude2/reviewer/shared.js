@@ -22,7 +22,6 @@ export const RATING_ANCHORS = [
 export const ITEM_TAGS = ["good", "wrong", "waste", "unsafe", "slow", "needs_context"];
 
 /**
- * @param {any} rating
  */
 export function ratingLabel(rating) {
   const n = Number(rating);
@@ -34,7 +33,7 @@ export function ratingAnchors() {
   return RATING_ANCHORS.slice();
 }
 
-/** dollars: $0.00 for zero, more precision as the amount gets smaller.  * @param {any} value
+/** dollars: $0.00 for zero, more precision as the amount gets smaller.  * value
 */
 export function formatUsd(value) {
   const n = Number(value) || 0;
@@ -58,7 +57,7 @@ const CENTRAL_DATETIME = new Intl.DateTimeFormat("en-US", {
   timeZoneName: "short",
 });
 
-/** session datetime in central time, e.g. `Dec 3, 2026, 10:03 AM CST`.  * @param {any} value
+/** session datetime in central time, e.g. `Dec 3, 2026, 10:03 AM CST`.  * value
 */
 export function formatCentralDateTime(value) {
   if (value == null || value === "") return "";
@@ -67,7 +66,7 @@ export function formatCentralDateTime(value) {
   return CENTRAL_DATETIME.format(date);
 }
 
-/** compact duration: seconds under a minute, whole minutes under an hour, hours.  * @param {any} ms
+/** compact duration: seconds under a minute, whole minutes under an hour, hours.  * ms
 */
 export function formatDuration(ms) {
   const n = Math.max(0, Number(ms) || 0);
@@ -76,17 +75,17 @@ export function formatDuration(ms) {
   return `${(n / 3_600_000).toFixed(1)}h`;
 }
 
-/** percentage read for the list meter. maxIndex is the furthest card reached.  * @param {any} arg0
+/** percentage read for the list meter. maxIndex is the furthest card reached.  * arg0
 */
-export function progressPercent({ index = null, maxIndex = null, total = 0 } = {}) {
+export function progressPercent(/** @type {{index?: number|null, maxIndex?: number|null, total?: number}} */ { index = null, maxIndex = null, total = 0 } = {}) {
   const count = Math.max(0, Number(total) || 0);
   if (!count) return 0;
-  const raw = Number.isInteger(maxIndex) ? maxIndex : Number.isInteger(index) ? index : -1;
+  const raw = Number.isInteger(maxIndex) ? /** @type {number} */ (maxIndex) : Number.isInteger(index) ? /** @type {number} */ (index) : -1;
   const reached = Math.max(-1, Math.min(raw, count - 1));
   return Math.round(((reached + 1) / count) * 100);
 }
 
-/** compact main-page label for a session's reading progress.  * @param {any} progress
+/** compact main-page label for a session's reading progress.  * progress
 */
 export function progressLabel(progress = {}) {
   const total = Math.max(0, Number(progress.total) || 0);
@@ -103,15 +102,12 @@ export function progressLabel(progress = {}) {
  * index to scroll to when reopening a session. prefer the exact card id (the
  * item list can change when a run is resumed), fall back to the saved index,
  * clamp everything to the current items.
-  * @param {any} items
- * @param {any} progress
 */
 export function resumeIndex(items, progress = {}) {
   const list = Array.isArray(items) ? items : [];
   if (!list.length) return 0;
   if (progress?.itemId) {
     const found = list.findIndex(/**
-     * @param {any} item
      */
     (item) => item?.id === progress.itemId);
     if (found >= 0) return found;
@@ -121,15 +117,14 @@ export function resumeIndex(items, progress = {}) {
   return 0;
 }
 
-/** first few chars of a revision hash; the full hash belongs in a title/tooltip.  * @param {any} hash
- * @param {any} length
+/** first few chars of a revision hash; the full hash belongs in a title/tooltip.  * hash
 */
 export function shortHash(hash, length = 8) {
   const s = String(hash ?? "").trim();
   return s ? s.slice(0, Math.max(1, length)) : "";
 }
 
-/** normalized revision list for a session, deduped and in encounter order.  * @param {any} session
+/** normalized revision list for a session, deduped and in encounter order.  * session
 */
 export function sessionVersions(session) {
   const raw =
@@ -138,7 +133,7 @@ export function sessionVersions(session) {
       : typeof session?.dudeVersion === "string"
         ? session.dudeVersion.split(",")
         : [];
-  /** @type {any[]} */
+  /** @type {string[]} */
   const out = [];
   for (const value of raw) {
     const hash = String(value ?? "").trim().toLowerCase();
@@ -156,24 +151,19 @@ export function sessionVersions(session) {
  * path with no git history. sessions spanning a resume get their later hash
  * anchored to the session start, which is the only timestamp the session file
  * exposes.
-  * @param {any} sessions
 */
 export function versionTimeline(sessions) {
   const byHash = new Map();
     /**
-   * @param {any} value
    */
 const ts = /**
- * @param {any} value
  */(value) => {
     const n = Date.parse(value ?? "");
     return Number.isFinite(n) ? n : Infinity;
   };
     /**
-   * @param {any} n
    */
 const iso = /**
- * @param {any} n
  */(n) => (Number.isFinite(n) ? new Date(n).toISOString() : null);
 
   for (const session of Array.isArray(sessions) ? sessions : []) {
@@ -192,29 +182,23 @@ const iso = /**
 
   return [...byHash.values()]
     .sort(/**
-     * @param {any} a
-     * @param {any} b
      */
     (a, b) => (a.firstAt === b.firstAt ? a.hash.localeCompare(b.hash) : a.firstAt - b.firstAt))
     .map(/**
-     * @param {any} v
      */
     (v) => ({ hash: v.hash, firstSeen: iso(v.firstAt), lastSeen: iso(v.lastAt), count: v.count }));
 }
 
-/** exact hash or a unique prefix (so the 8-char display value works as input).  * @param {any} hash
- * @param {any} timeline
+/** exact hash or a unique prefix (so the 8-char display value works as input).  * hash
 */
 export function resolveVersionHash(hash, timeline) {
   const q = String(hash ?? "").trim().toLowerCase();
   if (!q) return null;
   const list = Array.isArray(timeline) ? timeline : [];
   if (list.some(/**
-   * @param {any} v
    */
   (v) => v.hash === q)) return q;
   const matches = list.filter(/**
-   * @param {any} v
    */
   (v) => v.hash.startsWith(q));
   return matches.length === 1 ? matches[0].hash : null;
@@ -227,10 +211,8 @@ export function resolveVersionHash(hash, timeline) {
  * a newer revision (so resumed sessions that span a change show up on both
  * sides); only = any segment was produced by that exact revision. `contains`
  * is a plain prefix search across all of a session's revisions.
-  * @param {any} sessions
- * @param {any} arg1
 */
-export function filterByHash(sessions, { before = null, after = null, only = null, contains = null } = {}) {
+export function filterByHash(sessions, /** @type {{before?:string|null, after?:string|null, only?:string|null, contains?:string|null}} */ { before = null, after = null, only = null, contains = null } = {}) {
   const list = Array.isArray(sessions) ? sessions : [];
   const search = String(contains ?? "").trim().toLowerCase();
   const targetValue = before ?? after ?? only;
@@ -242,32 +224,26 @@ export function filterByHash(sessions, { before = null, after = null, only = nul
     const target = resolveVersionHash(targetValue, timeline);
     if (!target) return [];
     targetIndex = timeline.findIndex(/**
-     * @param {any} v
      */
     (v) => v.hash === target);
   }
 
   return list.filter(/**
-   * @param {any} session
    */
   (session) => {
     const hashes = sessionVersions(session);
     if (!hashes.length) return false;
     if (search && !hashes.some(/**
-     * @param {any} h
      */
     (h) => h.startsWith(search))) return false;
     if (!targetValue) return true;
     const positions = hashes
       .map(/**
-       * @param {any} h
        */
       (h) => timeline.findIndex(/**
-       * @param {any} v
        */
       (v) => v.hash === h))
       .filter(/**
-       * @param {any} i
        */
       (i) => i >= 0);
     if (!positions.length) return false;
@@ -279,7 +255,6 @@ export function filterByHash(sessions, { before = null, after = null, only = nul
 }
 
 /**
- * @param {any} item
  */
 export function itemTitle(item) {
   if (!item) return "item";
@@ -299,8 +274,7 @@ export function itemTitle(item) {
   }
 }
 
-/** exact boundary: len <= limit returns unchanged, else limit-1 + ellipsis.  * @param {any} text
- * @param {any} limit
+/** exact boundary: len <= limit returns unchanged, else limit-1 + ellipsis.  * text
 */
 export function truncatePreview(text, limit = 8192) {
   const s = String(text ?? "");
@@ -312,7 +286,6 @@ export function truncatePreview(text, limit = 8192) {
  * pointer gesture decision. vertical-dominant motion is native scroll;
  * horizontal right past the threshold opens the annotation drawer, left
  * goes back to the session list, below threshold is none.
-  * @param {any} arg0
 */
 export function swipeDecision({ dx = 0, dy = 0, threshold = 72 } = {}) {
   const x = Number(dx) || 0;
@@ -327,12 +300,10 @@ export function swipeDecision({ dx = 0, dy = 0, threshold = 72 } = {}) {
  * group a flat session list into roots + children using parent_session_id
  * first, then parent_run_id (fallback for sessions whose header lacks the
  * parent path). stable: input order is preserved within each bucket.
-  * @param {any} sessions
 */
 export function groupByParent(sessions) {
   const list = Array.isArray(sessions) ? sessions : [];
   const byId = new Map(list.map(/**
-   * @param {any} s
    */
   (s) => [s.sessionId, s]));
   const byRun = new Map();
@@ -358,7 +329,6 @@ export function groupByParent(sessions) {
     }
   }
   return roots.map(/**
-   * @param {any} s
    */
   (s) => ({ session: s, children: childrenOf.get(s.sessionId) ?? [] }));
 }
@@ -369,8 +339,6 @@ export function groupByParent(sessions) {
  * the swipe: a right swipe pulls the sheet in from the left edge so it travels
  * right with the finger, a left swipe mirrors it. progress 0 = fully hidden
  * off that edge, 1 = at rest. pure so the gesture math is unit-testable.
-  * @param {any} progress
- * @param {any} arg1
 */
 export function annotationSheetOffset(progress, { direction = "right", viewport = 0 } = {}) {
   const t = Math.min(1, Math.max(0, Number(progress) || 0));
@@ -383,7 +351,6 @@ export function annotationSheetOffset(progress, { direction = "right", viewport 
 /**
  * progressive motion opt-out: reduced-motion wins, then the explicit
  * `?juice=off` escape hatch. default is on (john's juice pass).
-  * @param {any} arg0
 */
 export function juiceEnabled({ reducedMotion = false, juiceParam = null } = {}) {
   if (reducedMotion) return false;

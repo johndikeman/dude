@@ -82,11 +82,9 @@ export function normalizeInput(input) {
     // v1 wait runner's normalizeContext)
     context = Object.entries(/** @type {Record<string, unknown>} */ (context))
       .filter(/**
-       * @param {any} arg0
        */
       ([, v]) => v != null && v !== "")
       .map(/**
-       * @param {any} arg0
        */
       ([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`)
       .join("\n") || null;
@@ -96,7 +94,6 @@ export function normalizeInput(input) {
     throw new Error("queue input trigger must be a string when provided");
   }
   if (input.args != null && !(Array.isArray(input.args) && input.args.every(/**
-   * @param {any} a
    */
   (a) => typeof a === "string"))) {
     throw new Error("queue input args must be an array of strings when provided");
@@ -126,7 +123,6 @@ export function openQueue(dbPath) {
   // migrate pre-trigger databases in place (CREATE TABLE IF NOT EXISTS does
   // not add columns to an existing table)
   const cols = db.prepare("PRAGMA table_info(queue)").all().map(/**
-   * @param {any} c
    */
   (c) => c.name);
   if (!cols.includes("trigger_text")) {
@@ -159,7 +155,7 @@ export function enqueue(db, input) {
     const existing = db
       .prepare("SELECT id FROM queue WHERE dedupe_key = ? AND status = 'pending' LIMIT 1")
       .get(e.dedupeKey);
-    if (existing) return { id: /** @type {any} */ (existing).id, deduped: true };
+    if (existing) return { id: /** @type {{id:number}} */ (existing).id, deduped: true };
   }
   const stmt = db.prepare(
     "INSERT INTO queue (source, type, context, run_id, dedupe_key, channel_id, author, trigger_text, args, parent_run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -204,7 +200,7 @@ export function claimNext(db) {
     new Date().toISOString(),
     row.id,
   );
-  return shape({ .../** @type {Record<string, any>} */ (row), status: "running" });
+  return shape({ .../** @type {Record<string, unknown>} */ (row), status: "running" });
 }
 
 /** mark an entry done with an optional result summary (string or object).
@@ -235,10 +231,11 @@ export function fail(db, id, error) {
 
 /** requeue a claimed/failed entry back to pending (dispatcher retry).
  * increments retry_count so the dispatcher can cap retries and fail loudly
- * instead of spinning on a permanently blocked entry. returns the new count.  * @param {any} db
- * @param {any} id
- * @param {any} result
-*/
+ * instead of spinning on a permanently blocked entry. returns the new count.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @param {string|Record<string, unknown>|null} [result]
+ */
 export function requeue(db, id, result = null) {
   db.prepare(
     "UPDATE queue SET status = 'pending', claimed_at = NULL, retry_count = retry_count + 1, result = COALESCE(?, result) WHERE id = ?",
@@ -248,25 +245,26 @@ export function requeue(db, id, result = null) {
 }
 
 /**
- * @param {Record<string, any>} row
+ * @param {Record<string, unknown>} row
  * @returns {import('../types.js').QueueEntry}
  */
 function shape(row) {
+  const str = (v) => (v == null ? null : String(v));
   return {
     id: Number(row.id),
-    source: row.source,
-    type: row.type,
-    context: row.context,
-    runId: row.run_id,
-    dedupeKey: row.dedupe_key,
-    channelId: row.channel_id,
-    author: row.author ?? null,
-    trigger: row.trigger_text,
-    parentRunId: row.parent_run_id ?? null,
-    args: JSON.parse(row.args ?? "[]"),
+    source: String(row.source),
+    type: String(row.type),
+    context: str(row.context),
+    runId: str(row.run_id),
+    dedupeKey: str(row.dedupe_key),
+    channelId: str(row.channel_id),
+    author: str(row.author),
+    trigger: str(row.trigger_text),
+    parentRunId: str(row.parent_run_id),
+    args: JSON.parse(String(row.args ?? "[]")),
     retryCount: Number(row.retry_count ?? 0),
-    status: row.status,
-    createdAt: row.created_at,
+    status: String(row.status),
+    createdAt: String(row.created_at),
   };
 }
 
@@ -301,8 +299,6 @@ export function latestRunForChannel(db, channelId) {
  * recovery enqueues (and maybe starts) a resume, then the next restart kills
  * that resume too. instead of enqueuing a second resume (and a second discord
  * thread), recovery reuses this entry, keeping its channel/thread.
-  * @param {any} db
- * @param {any} sessionFile
 */
 export function findResumeForSession(db, sessionFile) {
   if (!sessionFile) return null;
@@ -321,9 +317,7 @@ export function findResumeForSession(db, sessionFile) {
 
 /** reset an existing resume entry so the dispatcher retries it in place.
  * keeps the queue id (and its channel/thread) but refreshes the prompt/args
- * for the newest interruption.  * @param {any} db
- * @param {any} id
- * @param {any} arg2
+ * for the newest interruption.  * db
 */
 export function refreshResumeEntry(db, id, { context, args, channelId = null }) {
   db.prepare(
@@ -331,18 +325,14 @@ export function refreshResumeEntry(db, id, { context, args, channelId = null }) 
   ).run(context ?? null, JSON.stringify(args ?? []), channelId, id);
 }
 
-/** persist the spawned runId onto its queue row (survives restarts).  * @param {any} db
- * @param {any} queueId
- * @param {any} runId
+/** persist the spawned runId onto its queue row (survives restarts).  * db
 */
 export function attachRun(db, queueId, runId) {
   db.prepare("UPDATE queue SET run_id = ? WHERE id = ?").run(runId, queueId);
 }
 
 /** persist the discord thread/channel created for a queue entry, so replies
- * in that thread still map back to the session after a dispatcher restart.  * @param {any} db
- * @param {any} queueId
- * @param {any} channelId
+ * in that thread still map back to the session after a dispatcher restart.  * db
 */
 export function attachChannel(db, queueId, channelId) {
   db.prepare("UPDATE queue SET channel_id = ? WHERE id = ?").run(channelId, queueId);

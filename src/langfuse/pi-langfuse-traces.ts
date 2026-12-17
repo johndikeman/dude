@@ -144,10 +144,10 @@ export default function (pi: ExtensionAPI) {
     if (typeof content === "string") return content;
     if (Array.isArray(content)) {
       const parts = content
-        .filter((c: any) => c?.type === "text" && c.text)
-        .map((c: any) => c.text);
+        .filter((c) => c?.type === "text" && c.text)
+        .map((c) => c.text);
       if (parts.length > 0) return parts.join("\n");
-      const blocks = content.map((c: any) => c?.type).filter(Boolean);
+      const blocks = content.map((c) => c?.type).filter(Boolean);
       return blocks.length ? `[blocks: ${blocks.join(",")}]` : undefined;
     }
     return undefined;
@@ -174,7 +174,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("turn_end", async (event) => {
     if (!enabled) return;
-    const msg = event.message as any;
+    const msg = event.message;
     if (!msg || msg.role !== "assistant") return;
     const endMs = Date.now();
     const startMs = turnStartMs || endMs - 1000;
@@ -212,14 +212,15 @@ export default function (pi: ExtensionAPI) {
 
     // tool calls as child spans (durations unknown until result arrives; use turn window)
     const calls = Array.isArray(msg.content)
-      ? msg.content.filter((c: any) => c?.type === "toolCall")
+      ? msg.content.filter((c) => c?.type === "toolCall")
       : [];
     for (const c of calls) {
+      const call = c as { id?: string; toolName?: string };
       spans.push(
         baseSpan({
-          spanId: c.id ? Buffer.from(String(c.id)).toString("hex").slice(0, 32).padEnd(32, "0") : randHex(8),
+          spanId: call.id ? Buffer.from(String(call.id)).toString("hex").slice(0, 32).padEnd(32, "0") : randHex(8),
           parentSpanId: spanId,
-          name: `tool: ${c.toolName || "unknown"}`,
+          name: `tool: ${call.toolName || "unknown"}`,
           startMs,
           endMs,
           type: "SPAN",

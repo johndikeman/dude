@@ -72,24 +72,17 @@ CREATE INDEX IF NOT EXISTS idx_items_session ON items(session_id, idx);
 `;
 
 /**
- * @param {any} db
- * @param {any} table
- * @param {any} column
- * @param {any} ddl
  */
 function ensureColumn(db, table, column, ddl) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(/**
-   * @param {any} c
    */
   (c) => c.name);
   if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
 }
 
-/** open (and create/migrate) the review db; returns DatabaseSync.  * @param {any} cfg
- * @param {any} arg1
+/** open (and create/migrate) the review db; returns DatabaseSync.  * cfg
 */
 export function openReviewDb(cfg, { fsMod = fs, openDb = /**
- * @param {any} file
  */(file) => new DatabaseSync(file) } = {}) {
   const file = cfg.reviewDb ?? path.join(cfg.configDir ?? ".", "review", "review.db");
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
@@ -116,24 +109,17 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = /**
 }
 
 /**
- * @param {any} cfg
- * @param {any} fsMod
+ */
+/**
+ * @typedef {{path:string, runId:string|null, source:string, mtime:number, size:number}} SessionFile
  */
 function scanFiles(cfg, fsMod) {
-  /** @type {any[]} */
+  /** @type {SessionFile[]} */
   const found = [];
   const seen = new Set();
     /**
-   * @param {any} root
-   * @param {any} source
-   * @param {any} recursive
-   * @param {any} baseRoot
    */
 const walk = /**
- * @param {any} root
- * @param {any} source
- * @param {any} recursive
- * @param {any} baseRoot
  */(root, source, recursive, baseRoot = root) => {
     let names = [];
     try {
@@ -165,8 +151,7 @@ const walk = /**
   return found;
 }
 
-/** read parent lineage out of the run-log index, best effort.  * @param {any} cfg
- * @param {any} openDb
+/** read parent lineage out of the run-log index, best effort.  * cfg
 */
 function parentRuns(cfg, openDb) {
   const out = new Map();
@@ -175,7 +160,6 @@ function parentRuns(cfg, openDb) {
   try {
     db = openDb(cfg.logIndexDb);
     const cols = db.prepare("PRAGMA table_info(runs)").all().map(/**
-     * @param {any} c
      */
     (c) => c.name);
     if (!cols.includes("parent_run_id")) return out;
@@ -190,23 +174,17 @@ function parentRuns(cfg, openDb) {
 /**
  * scan + parse changed session files, upsert, prune deleted. returns
  * { parsed, skipped, pruned, total } so tests can assert no re-parse.
-  * @param {any} cfg
- * @param {any} db
- * @param {any} arg2
 */
 export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb = /**
- * @param {any} f
  */(f) => new DatabaseSync(f) } = {}) {
   const files = scanFiles(cfg, fsMod);
   const parents = parentRuns(cfg, openDb);
   const existing = new Map(
     db.prepare("SELECT session_id, path, mtime, size, parser_version FROM sessions").all().map(/**
-     * @param {any} r
      */
     (r) => [r.path, r]),
   );
   const scanned = new Set(files.map(/**
-   * @param {any} f
    */
   (f) => f.path));
   let parsed = 0;
@@ -292,8 +270,6 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       "INSERT INTO items (session_id, item_id, idx, kind, ts, cost_usd, model, preview_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     );
     result.items.forEach(/**
-     * @param {any} item
-     * @param {any} idx
      */
     (item, idx) => {
       insert.run(
@@ -335,9 +311,6 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
  * syncSessions is synchronous, so an interval tick and a request-triggered
  * sync can never interleave in node's event loop. a throwing scan is logged
  * and swallowed: a broken file must not take the server (or the timer) down.
-  * @param {any} cfg
- * @param {any} db
- * @param {any} arg2
 */
 export function startSessionSync(
   cfg,
@@ -346,7 +319,6 @@ export function startSessionSync(
     fsMod = fs,
     parse = parseSession,
     openDb = /**
-     * @param {any} f
      */
     (f) => new DatabaseSync(f),
     intervalMs = 30_000,
@@ -355,13 +327,12 @@ export function startSessionSync(
     setIntervalFn = setInterval,
     clearIntervalFn = clearInterval,
     onError = /**
-     * @param {any} e
      */
     (e) => console.error(`dude2-reviewer: session sync failed: ${e?.message || e}`),
   } = {},
 ) {
   let lastSyncAt = now();
-  /** @type {any} */
+  /** @type {ReturnType<typeof syncSessions>|null} */
   let lastResult = null;
 
   const run = () => {
@@ -371,10 +342,8 @@ export function startSessionSync(
   };
 
     /**
-   * @param {any} minGap
    */
 const maybeSync = /**
- * @param {any} minGap
  */(minGap = minGapMs) => {
     if (now() - lastSyncAt < minGap) return null;
     try {
@@ -409,13 +378,13 @@ const maybeSync = /**
 }
 
 /**
- * @param {any} row
- * @param {any} total
+ * @param {{item_count?:unknown, progress_index?:unknown, progress_max_index?:unknown, progress_item_id?:string|null, progress_updated_at?:string|null}} row
+ * @param {number} [total]
  */
-export function progressOf(row, total = row?.item_count ?? 0) {
+export function progressOf(row, total = Number(row?.item_count ?? 0)) {
   const count = Math.max(0, Number(total) || 0);
-  const rawIndex = Number.isInteger(row?.progress_index) ? row.progress_index : null;
-  const rawMax = Number.isInteger(row?.progress_max_index) ? row.progress_max_index : null;
+  const rawIndex = row?.progress_index != null && Number.isInteger(Number(row.progress_index)) ? Number(row.progress_index) : null;
+  const rawMax = row?.progress_max_index != null && Number.isInteger(Number(row.progress_max_index)) ? Number(row.progress_max_index) : null;
   const index = rawIndex == null ? null : Math.max(0, Math.min(rawIndex, Math.max(0, count - 1)));
   const maxIndex = rawMax == null ? index : Math.max(index ?? 0, Math.min(rawMax, Math.max(0, count - 1)));
   return {
@@ -429,7 +398,6 @@ export function progressOf(row, total = row?.item_count ?? 0) {
 }
 
 /**
- * @param {any} row
  */
 function shapeSession(row) {
   if (!row) return null;
@@ -464,13 +432,10 @@ function shapeSession(row) {
 }
 
 /**
- * @param {any} db
- * @param {any} sessionId
  */
 function shapeItems(db, sessionId) {
   const annotations = new Map(
     db.prepare("SELECT * FROM item_annotations WHERE session_id = ?").all(sessionId).map(/**
-     * @param {any} a
      */
     (a) => [a.item_id, a]),
   );
@@ -478,7 +443,6 @@ function shapeItems(db, sessionId) {
     .prepare("SELECT * FROM items WHERE session_id = ? ORDER BY idx")
     .all(sessionId)
     .map(/**
-     * @param {any} row
      */
     (row) => {
       const item = JSON.parse(row.preview_json);
@@ -493,8 +457,6 @@ function shapeItems(db, sessionId) {
 }
 
 /**
- * @param {any} db
- * @param {any} sessionId
  */
 export function getSession(db, sessionId) {
   const session = shapeSession(db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId));
@@ -503,9 +465,6 @@ export function getSession(db, sessionId) {
 }
 
 /**
- * @param {any} db
- * @param {any} sessionId
- * @param {any} itemId
  */
 export function getItem(db, sessionId, itemId) {
   const row = db
@@ -524,11 +483,10 @@ export function getItem(db, sessionId, itemId) {
 }
 
 /**
- * @param {any} db
- * @param {any} arg1
  */
 export function listSessions(
   db,
+  /** @type {{query?:string|null, sort?:string, needsReview?:boolean, before?:string|null, after?:string|null, only?:string|null, hash?:string|null}} */
   { query = null, sort = "newest", needsReview = false, before = null, after = null, only = null, hash = null } = {},
 ) {
   const order =
@@ -538,7 +496,6 @@ export function listSessions(
   if (query) {
     const q = query.toLowerCase();
     sessions = sessions.filter(/**
-     * @param {any} s
      */
     (s) =>
       `${s.sessionId} ${s.runId ?? ""} ${(s.models ?? []).join(" ")} ${(s.dudeVersions ?? []).join(" ")}`
@@ -547,16 +504,13 @@ export function listSessions(
     );
   }
   if (needsReview) sessions = sessions.filter(/**
-   * @param {any} s
    */
   (s) => !s.reviewed);
   if (before || after || only || hash) {
     const allowed = new Set(filterByHash(all, { before, after, only, contains: hash }).map(/**
-     * @param {any} s
      */
     (s) => s.sessionId));
     sessions = sessions.filter(/**
-     * @param {any} s
      */
     (s) => allowed.has(s.sessionId));
   }
@@ -564,12 +518,9 @@ export function listSessions(
 }
 
 /**
- * @param {any} db
- * @param {any} sessions
  */
 export function buildTree(db, sessions = listSessions(db, {})) {
   const byId = new Map(sessions.map(/**
-   * @param {any} s
    */
   (s) => [s.sessionId, s]));
   const byRun = new Map();
@@ -592,10 +543,8 @@ export function buildTree(db, sessions = listSessions(db, {})) {
     }
   }
     /**
-   * @param {any} s
    */
 const node = /**
- * @param {any} s
  */(s) => ({ session: s, children: (children.get(s.sessionId) ?? []).map(node) });
   return roots.map(node);
 }
@@ -604,18 +553,13 @@ const node = /**
  * Same tree shape as buildTree, but nodes carry only session ids. The overview
  * endpoint already sends the full session list, so repeating every session in
  * the tree roughly doubles the initial payload.
-  * @param {any} db
- * @param {any} sessions
 */
 export function buildTreeRefs(db, sessions = listSessions(db, {})) {
     /**
-   * @param {any} nodes
    */
 const refs = /**
- * @param {any} nodes
  */(nodes) =>
     nodes.map(/**
-     * @param {any} node
      */
     (node) => ({
       id: node.session.sessionId,
@@ -624,8 +568,7 @@ const refs = /**
   return refs(buildTree(db, sessions));
 }
 
-/** one request for the reviewer's initial screen: list + compact tree + stats.  * @param {any} db
- * @param {any} opts
+/** one request for the reviewer's initial screen: list + compact tree + stats.  * db
 */
 export function overview(db, opts = {}) {
   const sessions = listSessions(db, opts);
@@ -640,20 +583,14 @@ export function overview(db, opts = {}) {
  * Flatten the tree into the exact order the reviewer renders it, each row
  * carrying its indentation depth. Used by the streaming overview so the
  * browser can paint top-to-bottom before the whole payload has arrived.
-  * @param {any} db
- * @param {any} opts
 */
 export function overviewRows(db, opts = {}) {
   const sessions = listSessions(db, opts);
-  /** @type {any[]} */
+  /** @type {unknown[]} */
   const rows = [];
     /**
-   * @param {any} nodes
-   * @param {any} depth
    */
 const walk = /**
- * @param {any} nodes
- * @param {any} depth
  */(nodes, depth = 0) => {
     for (const node of nodes) {
       rows.push({ session: node.session, depth });
@@ -670,7 +607,6 @@ const walk = /**
 }
 
 /**
- * @param {any} rating
  */
 function validateRating(rating) {
   if (rating == null) return null;
@@ -681,15 +617,12 @@ function validateRating(rating) {
 
 /**
  * whole-session rating / notes / reviewed. returns the shaped session.
- * @param {any} db
+ * @param {DatabaseSync} db
  * @param {string} sessionId
  * @param {{ rating?: number|null, notes?: string|null, reviewed?: boolean }} [annotations]
- * @param {{
- *   cfg?: ReturnType<typeof import("../config.js").loadConfig>|null,
- *   openDb?: (file: string) => any,
- * }} [opts]
+ * @param {{ cfg?: import("../../types.js").DudeConfig|null, openDb?: (file: string) => DatabaseSync }} [opts]
  */
-export function annotateSession(db, sessionId, { rating, notes, reviewed } = {}, { cfg = null, openDb } = {}) {
+export function annotateSession(db, sessionId, /** @type {{ rating?: number|null, notes?: string|null, reviewed?: boolean }} */ { rating, notes, reviewed } = {}, /** @type {{ cfg?: import("../../types.js").DudeConfig|null, openDb?: (file: string) => DatabaseSync }} */ { cfg = null, openDb } = {}) {
   const existing = db.prepare("SELECT * FROM sessions WHERE session_id = ?").get(sessionId);
   if (!existing) return null;
   const r = validateRating(rating);
@@ -712,11 +645,11 @@ export function annotateSession(db, sessionId, { rating, notes, reviewed } = {},
  * the exact card to resume on, so swiping back is honoured on reopen.
  */
 /**
- * @param {any} db
+ * @param {DatabaseSync} db
  * @param {string} sessionId
  * @param {{ index?: number, itemId?: string|null }} [progress]
  */
-export function saveProgress(db, sessionId, { index, itemId } = {}) {
+export function saveProgress(db, sessionId, /** @type {{ index?: number, itemId?: string|null }} */ { index, itemId } = {}) {
   const session = db.prepare("SELECT item_count FROM sessions WHERE session_id = ?").get(sessionId);
   if (!session) return null;
   const total = Number(session.item_count) || 0;
@@ -741,19 +674,18 @@ const ALLOWED_TAGS = new Set(["good", "wrong", "waste", "unsafe", "slow", "needs
 
 /**
  * per-item annotation; unknown tags are filtered out.
- * @param {any} db
+ * @param {DatabaseSync} db
  * @param {string} sessionId
  * @param {string} itemId
  * @param {{ rating?: number|null, tags?: string[], note?: string|null }} [annotation]
  */
-export function annotateItem(db, sessionId, itemId, { rating, tags, note } = {}) {
+export function annotateItem(db, sessionId, itemId, /** @type {{ rating?: number|null, tags?: string[], note?: string|null }} */ { rating, tags, note } = {}) {
   const item = db
     .prepare("SELECT 1 FROM items WHERE session_id = ? AND item_id = ?")
     .get(sessionId, itemId);
   if (!item) return null;
   const r = validateRating(rating);
   const cleanTags = Array.isArray(tags) ? tags.filter(/**
-   * @param {any} t
    */
   (t) => ALLOWED_TAGS.has(t)) : [];
   db.prepare(
@@ -767,13 +699,9 @@ export function annotateItem(db, sessionId, itemId, { rating, tags, note } = {})
 
 /**
  * mirror the session rating into logs/index.db runs.rating/annotation so the
- * old viewer/exports stay consistent. best-effort: any failure is swallowed.
-  * @param {any} cfg
- * @param {any} session
- * @param {any} arg2
+ * old viewer/exports stay consistent. best-effort failure is swallowed.
 */
 export function mirrorToRunLogs(cfg, session, { openDb = /**
- * @param {any} f
  */(f) => new DatabaseSync(f) } = {}) {
   if (!cfg?.logIndexDb || !session?.runId) return false;
   try {
@@ -790,7 +718,6 @@ export function mirrorToRunLogs(cfg, session, { openDb = /**
 }
 
 /**
- * @param {any} db
  */
 export function stats(db) {
   const row = db

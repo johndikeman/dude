@@ -21,9 +21,6 @@ const THREAD_FETCH_TIMEOUT_MS = 5_000;
  * message in shared channels, including tags aimed at dude1.
  *
  * exported for unit testing; the real gateway calls it from messageCreate.
-  * @param {any} clientUserId
- * @param {any} message
- * @param {any} arg2
 */
 export async function shouldIngest(clientUserId, message, { trackedThread = false } = {}) {
   if (!message || message.author?.bot) return false;
@@ -37,7 +34,6 @@ export async function shouldIngest(clientUserId, message, { trackedThread = fals
     const referenced = await Promise.race([
       message.fetchReference(),
       /** @type {Promise<null>} */ (new Promise(/**
-       * @param {any} resolve
        */
       (resolve) => setTimeout(() => resolve(null), 5000))),
     ]).catch(() => null);
@@ -51,7 +47,7 @@ export async function shouldIngest(clientUserId, message, { trackedThread = fals
  * messageId}) for every relevant message. returns { client, close() }.
  * @param {ReturnType<typeof import("./config.js").loadConfig>} cfg
  * @param {{
- *   onMessage?: (info: any) => unknown,
+ *   onMessage?: (info) => unknown,
  *   isTrackedThread?: (channelId: string) => boolean,
  * }} [opts]
  */
@@ -69,7 +65,6 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
   /** @type {{channelId: string, content: string, messageId: string}[]} */
   const messages = [];
   client.on("messageCreate", /**
-   * @param {any} message
    */
   async (message) => {
     try {
@@ -99,7 +94,6 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
      * into the general channel.
      */
     createThread: /**
-     * @param {any} arg0
      */
     async ({ parentChannelId, name, initialMessage }) => {
       const parent = await client.channels.fetch(parentChannelId);
@@ -115,7 +109,6 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
     },
     /** send a reply into a channel/thread on behalf of a run */
     sendReply: /**
-     * @param {any} arg0
      */
     async ({ channelId, text }) => {
       const channel = await client.channels.fetch(channelId);
@@ -124,7 +117,6 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
     },
     /** discord expires typing after ~10s; refresh until this run exits. */
     startTyping: /**
-     * @param {any} channelId
      */
     (channelId) => {
       let stopped = false;
@@ -158,13 +150,11 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
  * the history; the prompt already carries its content separately.
  */
 /**
- * @param {any} message
- * @param {{ limit?: number, maxChars?: number, timeoutMs?: number }} [opts]
  */
 export async function fetchThreadContent(message, {
-  limit = THREAD_HISTORY_LIMIT,
-  maxChars = THREAD_CONTENT_MAX_CHARS,
-  timeoutMs = THREAD_FETCH_TIMEOUT_MS,
+  /** @type {number} */ limit = THREAD_HISTORY_LIMIT,
+  /** @type {number} */ maxChars = THREAD_CONTENT_MAX_CHARS,
+  /** @type {number} */ timeoutMs = THREAD_FETCH_TIMEOUT_MS,
 } = {}) {
   const channel = message?.channel;
   if (!channel?.isThread?.()) return null;
@@ -175,7 +165,6 @@ export async function fetchThreadContent(message, {
     const collection = await Promise.race([
       channel.messages.fetch({ limit, before: message.id }),
       new Promise(/**
-       * @param {any} resolve
        */
       (resolve) => {
         timer = setTimeout(() => resolve(null), timeoutMs);
@@ -186,16 +175,12 @@ export async function fetchThreadContent(message, {
 
     const messages = [...collection.values()]
       .filter(/**
-       * @param {any} m
        */
       (m) => m && (m.content || m.attachments?.size || m.embeds?.length))
       .sort(/**
-       * @param {any} a
-       * @param {any} b
        */
       (a, b) => (a.createdTimestamp ?? 0) - (b.createdTimestamp ?? 0));
     const lines = messages.map(/**
-     * @param {any} m
      */
     (m) => {
       const author = m.author?.tag || m.author?.username || m.author?.id || "unknown";
@@ -213,10 +198,10 @@ export async function fetchThreadContent(message, {
 }
 
 /**
- * @param {any} message
- * @param {{ includeThreadContent?: boolean }} [opts]
  */
-export async function messageToRunInfo(message, { includeThreadContent = false } = {}) {
+export async function messageToRunInfo(message, {
+  /** @type {boolean} */ includeThreadContent = false,
+} = {}) {
   const sourceChannelId = message.channel?.id ?? message.channelId;
   let channelId = sourceChannelId;
   let threadId = message.channel?.isThread?.() ? sourceChannelId : null;
@@ -243,7 +228,6 @@ export async function messageToRunInfo(message, { includeThreadContent = false }
 }
 
 /**
- * @param {any} content
  */
 export function threadName(content = "agent session") {
   const clean = String(content).replace(/<@!?\d+>/g, "").replace(/\s+/g, " ").trim();

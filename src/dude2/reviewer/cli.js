@@ -11,16 +11,13 @@ import { loadConfig } from "../config.js";
 import { openReviewDb, syncSessions, startSessionSync } from "./store.js";
 import { createServer } from "./server.js";
 
-/** pure arg/env parse (exported separately from main for tests).  * @param {any} argv
- * @param {any} env
+/** pure arg/env parse (exported separately from main for tests).  * argv
 */
 export function parseArgs(argv = [], env = process.env) {
   const out = {};
     /**
-   * @param {any} i
    */
 const next = /**
- * @param {any} i
  */(i) => {
     const v = argv[i + 1];
     if (v == null || v.startsWith("--")) throw new Error(`missing value for ${argv[i]}`);
@@ -32,7 +29,6 @@ const next = /**
     else if (a === "--db") out.reviewDb = next(i++);
     else if (a === "--session-dir") out.sessionDir = next(i++);
     else if (a === "--extra-session-dirs") out.reviewExtraSessionDirs = next(i++).split(":").map(/**
-     * @param {any} s
      */
     (s) => s.trim()).filter(Boolean);
     else if (a === "--token") out.reviewToken = next(i++);
@@ -45,7 +41,6 @@ const next = /**
   }
   if (out.reviewExtraSessionDirs === undefined && env.DUDE2_REVIEW_EXTRA_SESSION_DIRS !== undefined) {
     out.reviewExtraSessionDirs = env.DUDE2_REVIEW_EXTRA_SESSION_DIRS.split(":").map(/**
-     * @param {any} s
      */
     (s) => s.trim()).filter(Boolean);
   }
@@ -53,8 +48,6 @@ const next = /**
 }
 
 /**
- * @param {any} argv
- * @param {any} env
  */
 export async function main(argv = process.argv.slice(2), env = process.env) {
   const overrides = parseArgs(argv, env);
@@ -92,7 +85,6 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]).endsWith("cli.js");
 if (isMain) {
   main().catch(/**
-   * @param {any} e
    */
   (e) => {
     console.error(`dude2-reviewer failed: ${e?.stack || e}`);

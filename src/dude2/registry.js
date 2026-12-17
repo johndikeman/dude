@@ -65,7 +65,6 @@ export function writeState(file, state, fsMod = fs) {
 export function registerRun(file, { runId, pid = null, purpose = null, model = null }, fsMod = fs) {
   const state = readState(file, fsMod);
   state.runs = state.runs.filter(/**
-   * @param {any} r
    */
   (r) => r.runId !== runId);
   state.runs.push({
@@ -80,15 +79,11 @@ export function registerRun(file, { runId, pid = null, purpose = null, model = n
   return state;
 }
 
-/** record the spawned child pid for a run (liveness reconciliation).  * @param {any} file
- * @param {any} runId
- * @param {any} pid
- * @param {any} fsMod
+/** record the spawned child pid for a run (liveness reconciliation).  * file
 */
 export function setRunPid(file, runId, pid, fsMod = fs) {
   const state = readState(file, fsMod);
   const run = state.runs.find(/**
-   * @param {any} r
    */
   (r) => r.runId === runId);
   if (run) {
@@ -98,15 +93,11 @@ export function setRunPid(file, runId, pid, fsMod = fs) {
   return state;
 }
 
-/** mark a run exited (kept in the file for a while; status = exit code).  * @param {any} file
- * @param {any} runId
- * @param {any} exitCode
- * @param {any} fsMod
+/** mark a run exited (kept in the file for a while; status = exit code).  * file
 */
 export function markExited(file, runId, exitCode, fsMod = fs) {
   const state = readState(file, fsMod);
   const run = state.runs.find(/**
-   * @param {any} r
    */
   (r) => r.runId === runId);
   if (run) {
@@ -135,11 +126,8 @@ export function markExited(file, runId, exitCode, fsMod = fs) {
  *     and the orchestrator see the truth.
  *
  * returns the number of entries reconciled.
-  * @param {any} file
- * @param {any} arg1
 */
 export function reconcileStaleRuns(file, { isAlive = /**
- * @param {any} pid
  */(pid) => pid != null && process.kill(pid, 0), reason = "interrupted", fsMod = fs } = {}) {
   const state = readState(file, fsMod);
   let count = 0;
@@ -158,15 +146,12 @@ export function reconcileStaleRuns(file, { isAlive = /**
   return count;
 }
 
-/** prune finished runs older than maxAgeMs so the file doesn't grow forever.  * @param {any} file
- * @param {any} maxAgeMs
- * @param {any} fsMod
+/** prune finished runs older than maxAgeMs so the file doesn't grow forever.  * file
 */
 export function pruneFinished(file, maxAgeMs = 24 * 60 * 60 * 1000, fsMod = fs) {
   const state = readState(file, fsMod);
   const cutoff = Date.now() - maxAgeMs;
   state.runs = state.runs.filter(/**
-   * @param {any} r
    */
   (r) => {
     if (r.status === "running") return true;
@@ -184,7 +169,6 @@ export function pruneFinished(file, maxAgeMs = 24 * 60 * 60 * 1000, fsMod = fs) 
  */
 export function listRunning(file, fsMod = fs) {
   return readState(file, fsMod).runs.filter(/**
-   * @param {any} r
    */
   (r) => r.status === "running");
 }
@@ -192,15 +176,10 @@ export function listRunning(file, fsMod = fs) {
 /**
  * attach/update a free-form note on a run (dude2-api discord_presence
  * notes surface here; the presence cycler prefers them).
-  * @param {any} file
- * @param {any} runId
- * @param {any} note
- * @param {any} fsMod
 */
 export function setRunNote(file, runId, note, fsMod = fs) {
   const state = readState(file, fsMod);
   const run = state.runs.find(/**
-   * @param {any} r
    */
   (r) => r.runId === runId);
   if (run) {

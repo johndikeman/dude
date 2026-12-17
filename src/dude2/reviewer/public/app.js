@@ -35,7 +35,7 @@ import {
  * DOM lookup for the no-build SPA. intentionally loosely typed: this file
  * has no bundler or generated DOM typings.
  * @param {string} id
- * @returns {any}
+ * @returns {HTMLElement|null}
  */
 const $ = (id) => document.getElementById(id);
 

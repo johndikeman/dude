@@ -94,7 +94,6 @@ import { globalPiExtensionPaths } from "./agent-extensions.js";
 import { fileURLToPath } from "url";
 const ADDITIONAL_EXTENSION_PATHS = ["pi-gemini-batch", ...globalPiExtensionPaths()]
   .map(/**
-   * @param {any} pkg
    */
   (pkg) => {
     try {
@@ -137,7 +136,6 @@ const client = new Client({
 // belt-and-suspenders: keep the long-running client's ws errors from ever
 // surfacing as unhandled events (the crash guard above also catches them)
 client.on("error", /**
- * @param {any} e
  */(e) => log(`discord client ws error: ${errText(e)}`));
 
 /** @returns {{workingDir: string, configDir: string, piSessionDir: string, tasksFile: string, tasksDir: string, agentLogFile: string, logFile: string}} */
@@ -322,7 +320,6 @@ process.on("SIGINT", () => handleInterruptSignal("SIGINT"));
 // always record how we exited so the wait runner's lazy re-baseline can
 // tell clean runs from failed ones for detached spawns
 process.on("exit", /**
- * @param {any} code
  */(code) => {
   writeRunResult({
     exitCode: interruptHandled ? 0 : code,
@@ -385,7 +382,6 @@ client.once("ready", async () => {
 });
 
 client.on("messageCreate", /**
- * @param {any} message
  */async (message) => {
   try {
     await handleMessage(message);
@@ -437,9 +433,9 @@ async function notifyRunStart({ trigger, purpose, context }) {
 /**
  * @param {{
  *   outcome: string,
- *   trigger: any,
+ *   trigger,
  *   summary?: string,
- *   err?: any,
+ *   err?,
  *   sessionFile?: string|null,
  * }} opts
  */
@@ -459,7 +455,7 @@ async function notifyRunFinish({ outcome, trigger, summary, err, sessionFile }) 
           });
         }
       } catch (e) {
-        log(`notify: final reply failed: ${/** @type {any} */ (e)?.message || e}`);
+        log(`notify: final reply failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
     return;
@@ -511,7 +507,6 @@ async function handleMessage(message) {
     ? await Promise.race([
         message.fetchReference(),
         new Promise(/**
-         * @param {any} resolve
          */
         (resolve) => setTimeout(() => resolve(null), 5000)),
       ]).catch(() => null)
@@ -556,7 +551,6 @@ async function handleMessage(message) {
   }
 
   runCycle(message, sessionFileToResume).catch(/**
-   * @param {any} e
    */
   (e) =>
     log(`runCycle: failed: ${errText(e)}`),
@@ -702,7 +696,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
     const skillsDir = process.env.PI_SKILLS;
     if (skillsDir && purpose) {
       purpose.skillPaths = (purpose.skillPaths ?? []).map(/**
-       * @param {any} p
        */
       (p) =>
         p.startsWith("/") ? p : `${skillsDir.replace(/\/$/, "")}/${p}`,
@@ -752,14 +745,12 @@ async function runCycle(message = null, sessionFileToResume = null) {
 
   /** @type {string[]} */
   const additionalExtensionPaths = ADDITIONAL_EXTENSION_PATHS.filter(/**
-   * @param {any} p
    */
   (p) => p !== null);
   const resourceLoader = new DefaultResourceLoader({
     cwd,
     agentDir: paths.configDir,
     appendSystemPromptOverride: /**
-     * @param {any} base
      */
     (base) => [...base, prompt],
     // load npm-packaged pi extensions (gemini batch provider, etc.)
@@ -872,7 +863,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
     log,
     getDiagnostics: stallDiagnostics,
     onStall: /**
-     * @param {any} diag
      */
     (diag) => {
       if (!isRunning) return; // run already ending; abort race
@@ -885,7 +875,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
       );
       try {
         session.abort().catch(/**
-         * @param {any} e
          */
         (e) => {
           log(`stall abort failed: ${errText(e)}`);
@@ -913,7 +902,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
 
   // https://github.com/earendil-works/pi/blob/74786a748f5314cc2127ebbcfa2d732e9b8433f5/packages/coding-agent/src/core/agent-session.ts#L143
   session.subscribe(/**
-   * @param {any} event
    */
   async (/** @type {AgentSessionEvent} */ event) => {
     // per-run event census for stall diagnostics (see stallDiagnostics)
@@ -962,7 +950,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
               `tool loop detected: ${signature} x${repeats}; steering break-the-loop nudge`,
             );
             session.steer(loopBreakPrompt(signature, repeats)).catch(/**
-             * @param {any} e
              */
             (e) => {
               log(`loop-break steer failed: ${errText(e)}`);
@@ -976,7 +963,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
               `tool loop persists after nudge (${signature} x${repeats}); aborting session`,
             );
             session.abort().catch(/**
-             * @param {any} e
              */
             (e) => {
               log(`loop-breaker abort failed: ${errText(e)}`);
@@ -1039,7 +1025,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
             `stall recovery: re-prompting session to continue (stall nudge ${stallRetries}/${maxStallRetries()})`,
           );
           session.prompt(stallNudgePrompt(stallRetries, lastStallDiag || {})).catch(/**
-           * @param {any} e
            */
           (e) => {
             log(`stall nudge prompt failed: ${errText(e)}`);
@@ -1066,7 +1051,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
             `empty model response (settled with no output); nudging session to continue (${emptyResponseRetries}/${MAX_EMPTY_RESPONSE_RETRIES})`,
           );
           session.prompt(nudgePrompt(emptyResponseRetries)).catch(/**
-           * @param {any} e
            */
           (e) => {
             log(`nudge prompt failed: ${errText(e)}`);
@@ -1196,7 +1180,6 @@ async function runCycle(message = null, sessionFileToResume = null) {
       : prompt;
   log("runCycle: sending prompt to agent...");
   session.prompt(promptToSend).catch(/**
-   * @param {any} e
    */
   async (e) => {
     stopTyping?.();
@@ -1237,7 +1220,6 @@ const isOneShot =
 if (isOneShot) {
   log("Starting one-off scheduled agent cycle...");
   runCycle().catch(/**
-   * @param {any} e
    */
   (e) => {
     releaseLockAndStopCap();
@@ -1258,7 +1240,6 @@ if (isOneShot) {
     "No DISCORD_TOKEN provided and --once not specified. Running single cycle...",
   );
   runCycle().catch(/**
-   * @param {any} e
    */
   (e) => {
     releaseLockAndStopCap();

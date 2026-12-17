@@ -105,7 +105,7 @@ function fmtMs(ms) {
  *   stallMs?: number|null,
  *   diagMs?: number,
  *   log?: (message: string) => void,
- *   onStall?: (diag: any) => void,
+ *   onStall?: (diag) => void,
  *   setIntervalFn?: typeof setInterval,
  *   clearIntervalFn?: typeof clearInterval,
  *   setTimeoutFn?: typeof setTimeout,
@@ -273,7 +273,7 @@ export function isStallProgressEvent(eventType) {
 /** nudge prompt sent after a stall-abort, telling the model to continue */
 /**
  * @param {number} attempt
- * @param {{ idleMs?: number, idleSince?: any }} [opts]
+ * @param {{ idleMs?: number, idleSince? }} [opts]
  */
 export function stallNudgePrompt(attempt, { idleMs, idleSince } = {}) {
   return (

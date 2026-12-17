@@ -65,7 +65,6 @@ export function loadConfig(env = process.env) {
   const configDir = env.DUDE2_CONFIG_DIR || defaultConfigDir(env);
   /** @param {...string} parts */
   const under = /**
-   * @param {any} parts
    */
   (...parts) => path.join(configDir, ...parts);
   const cfg = {
@@ -151,8 +150,7 @@ export function loadConfig(env = process.env) {
   return cfg;
 }
 
-/** colon-separated path list; empty string -> []; trims blanks.  * @param {any} raw
- * @param {any} dflt
+/** colon-separated path list; empty string -> []; trims blanks.  * raw
 */
 function parseDirList(raw, dflt) {
   if (raw === undefined) return dflt;
@@ -160,15 +158,12 @@ function parseDirList(raw, dflt) {
   return String(raw)
     .split(":")
     .map(/**
-     * @param {any} p
      */
     (p) => p.trim())
     .filter(Boolean);
 }
 
 /**
- * @param {any} raw
- * @param {any} dflt
  */
 function positiveInt(raw, dflt) {
   const n = Number(raw);
@@ -206,7 +201,6 @@ export function assertIsolation(cfg, env = process.env) {
     env.HOME ? path.join(env.HOME, ".config/dude/queue.db") : null,
     env.HOME ? path.join(env.HOME, ".config/dude/agents-state.json") : null,
   ].filter(/**
-   * @param {any} p
    */
   (p) => p != null)));
   const mine = [
