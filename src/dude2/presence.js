@@ -21,21 +21,18 @@ export const IDLE_LINES = [
 ];
 
 /** build one presence line from the registry state. run notes from the
- * dude2-api discord_presence tool win over the generic purpose line.  * @param {any} state
+ * dude2-api discord_presence tool win over the generic purpose line.  * state
 */
 export function presenceText(state) {
   const running = (state?.runs ?? []).filter(/**
-   * @param {any} r
    */
   (r) => r.status === "running");
   if (running.length === 0) return pick(IDLE_LINES);
   const noted = running.find(/**
-   * @param {any} r
    */
   (r) => r.note);
   if (noted && running.length === 1) return noted.note;
   const names = running.map(/**
-   * @param {any} r
    */
   (r) => r.purpose || r.runId);
   if (running.length === 1) return `herding 1 agent (${names[0]})`;

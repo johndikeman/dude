@@ -12,12 +12,15 @@ export const PREVIEW_LIMIT = 8192;
 export const FULL_LIMIT = 32768;
 const USER_TRUNCATE_AT = 4000;
 
-/** split+parse jsonl defensively. returns only entries that parsed.  * @param {any} input
+/**
+ * @typedef {{id:string, kind:string, role?:string, ts?:string|null, hash?:string|null, text?:string, truncated?:boolean, costUsd?:number, model?:string|null, [key:string]:unknown}} ParsedItem
+ */
+
+/** split+parse jsonl defensively. returns only entries that parsed.  * input
 */
 export function parseEntries(input) {
   if (Array.isArray(input)) {
     return input.filter(/**
-     * @param {any} e
      */
     (e) => e && typeof e === "object");
   }
@@ -37,7 +40,6 @@ export function parseEntries(input) {
 }
 
 /**
- * @param {any} entry
  */
 export function classifyEntry(entry) {
   if (!entry || typeof entry !== "object") return "unknown";
@@ -75,7 +77,6 @@ const LEGACY_PER_TOKEN_SCALE = 1e6;
  * repair only costs whose per-token rate is below any real paid model: that
  * catches the bad legacy recordings while leaving free (0) and normal sessions
  * untouched.
-  * @param {any} message
 */
 export function costOf(message) {
   const n = Number(message?.usage?.cost?.total);
@@ -93,7 +94,6 @@ export function costOf(message) {
 }
 
 /**
- * @param {any} message
  */
 function tokensOf(message) {
   const u = message?.usage ?? {};
@@ -104,7 +104,6 @@ function tokensOf(message) {
 }
 
 /**
- * @param {any} entryOrMessage
  */
 function tsMs(entryOrMessage) {
   const raw = entryOrMessage?.timestamp;
@@ -113,8 +112,7 @@ function tsMs(entryOrMessage) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-/** truncate a string for a preview; exact boundary is len <= limit.  * @param {any} text
- * @param {any} limit
+/** truncate a string for a preview; exact boundary is len <= limit.  * text
 */
 export function truncatePreview(text, limit = PREVIEW_LIMIT) {
   const s = String(text ?? "");
@@ -123,49 +121,40 @@ export function truncatePreview(text, limit = PREVIEW_LIMIT) {
 }
 
 /**
- * @param {any} content
  */
 function textOfContent(content) {
   if (!Array.isArray(content)) return "";
   return content
     .filter(/**
-     * @param {any} p
      */
     (p) => p && p.type === "text")
     .map(/**
-     * @param {any} p
      */
     (p) => p.text ?? "")
     .join("\n\n");
 }
 
 /**
- * @param {any} content
  */
 function thinkingOfContent(content) {
   if (!Array.isArray(content)) return "";
   return content
     .filter(/**
-     * @param {any} p
      */
     (p) => p && p.type === "thinking")
     .map(/**
-     * @param {any} p
      */
     (p) => p.thinking ?? "")
     .join("\n\n");
 }
 
 /**
- * @param {any} message
  */
 function resultText(message) {
   return textOfContent(message?.content);
 }
 
 /**
- * @param {any} callEntry
- * @param {any} resultEntry
  */
 function pairedResult(callEntry, resultEntry) {
   const msg = resultEntry.message ?? {};
@@ -186,7 +175,6 @@ function pairedResult(callEntry, resultEntry) {
  * flatten entries into reviewable cards in file order. stable ids are
  * `entryId` (user/assistant/orphan toolResult) or `entryId:partIndex`
  * (each toolCall inside an assistant message).
-  * @param {any} entries
 */
 export function buildItems(entries) {
   const toolResults = new Map();
@@ -207,7 +195,7 @@ export function buildItems(entries) {
     }
   }
 
-  /** @type {any[]} */
+  /** @type {ParsedItem[]} */
   const items = [];
   for (const entry of entries) {
     const kind = classifyEntry(entry);
@@ -327,16 +315,13 @@ export function buildItems(entries) {
 }
 
 /**
- * @param {any} entries
  */
 export function modelsOf(entries) {
-  /** @type {any[]} */
+  /** @type {unknown[]} */
   const out = [];
     /**
-   * @param {any} m
    */
 const add = /**
- * @param {any} m
  */(m) => {
     if (!m) return;
     if (!out.includes(m)) out.push(m);
@@ -352,23 +337,19 @@ const add = /**
 /**
  * parse one session file's text into review metadata + cards.
  * accepts a raw string or an array of entry objects.
-  * @param {any} input
 */
 export function parseSession(input) {
   const entries = parseEntries(input);
   const header = entries.find(/**
-   * @param {any} e
    */
   (e) => e?.type === "session") ?? {};
   const items = buildItems(entries);
   const models = modelsOf(entries);
-  /** @type {any[]} */
+  /** @type {string[]} */
   const dudeVersions = [];
     /**
-   * @param {any} value
    */
 const addVersion = /**
- * @param {any} value
  */(value) => {
     if (typeof value !== "string" || !value.trim()) return;
     const hash = value.trim();
@@ -430,7 +411,7 @@ const addVersion = /**
   };
 }
 
-/** list-view summary; rating/reviewed come from the store, not the file.  * @param {any} parsed
+/** list-view summary; rating/reviewed come from the store, not the file.  * parsed
 */
 export function sessionSummary(parsed) {
   return {
@@ -455,7 +436,6 @@ export function sessionSummary(parsed) {
 /**
  * pi session filenames are `<timestamp>_<sessionId>.jsonl`; the header id is
  * the part after the last underscore. fall back to the bare basename.
-  * @param {any} filePath
 */
 export function sessionIdFromPath(filePath) {
   if (!filePath) return null;

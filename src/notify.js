@@ -32,21 +32,20 @@ const MAX_MESSAGE_LEN = 1900;
  * what to name as the cause of a run. dude2-run sets DUDE2_TRIGGER_TEXT
  * (e.g. "dude2-tasks edit", "called by another agent"); plain v1 runs fall
  * back to purpose/scheduled as before.
-  * @param {any} arg0
 */
-export function resolveRunTrigger({ env = process.env, purpose = null } = {}) {
+export function resolveRunTrigger(/** @type {{env?:NodeJS.ProcessEnv, purpose?:string|null}} */ { env = process.env, purpose = null } = {}) {
   const fromEnv = env.DUDE2_TRIGGER_TEXT?.trim();
   if (fromEnv) return fromEnv;
   return purpose ? `purpose ${purpose}` : "scheduled run";
 }
 
-/** should this process post start/finish pings at all?  * @param {any} arg0
+/** should this process post start/finish pings at all?  * arg0
 */
 export function shouldNotifyRun({ env = process.env } = {}) {
   return env.DUDE2_NOTIFY !== "off";
 }
 
-/** start-of-run notification text. context summaries are truncated to fit.  * @param {any} arg0
+/** start-of-run notification text. context summaries are truncated to fit.  * arg0
 */
 export function startedMessage({ trigger, purpose, context }) {
   const bits = [];
@@ -56,7 +55,7 @@ export function startedMessage({ trigger, purpose, context }) {
   return msg.length > MAX_MESSAGE_LEN ? msg.slice(0, MAX_MESSAGE_LEN) : msg;
 }
 
-/** end-of-run notification text. everything truncated to fit discord's cap.  * @param {any} arg0
+/** end-of-run notification text. everything truncated to fit discord's cap.  * arg0
 */
 export function finishedMessage({ outcome, trigger, summary, err, sessionFile }) {
   let head;
@@ -89,7 +88,6 @@ export function finishedMessage({ outcome, trigger, summary, err, sessionFile })
  * run's visible output. errors always come through, and a run that ends
  * without any final text still gets a small notice instead of vanishing
  * silently.
-  * @param {any} arg0
 */
 export function finalReplyMessage({ outcome, summary, err }) {
   const parts = [];
@@ -166,7 +164,6 @@ export async function sendNotify({
   // `once("error")` reject fires (or after ready) crashes the whole
   // process with an unhandled 'error' event (seen live 2026-11-03).
   client.on("error", /**
-   * @param {any} e
    */
   (e) => log(`notify: client ws error (ignored): ${e instanceof Error ? e.message : e}`));
   try {
@@ -190,8 +187,6 @@ export async function sendNotify({
 async function loginWithTimeout(client, token, log) {
   /** @type {Promise<void>} */
   const ready = new Promise(/**
-   * @param {any} resolve
-   * @param {any} reject
    */
   (resolve, reject) => {
     const t = setTimeout(() => {
@@ -205,7 +200,6 @@ async function loginWithTimeout(client, token, log) {
       resolve();
     });
     client.once("error", /**
-     * @param {any} e
      */
     (/** @type {Error} */ e) => {
       clearTimeout(t);
@@ -231,8 +225,6 @@ async function sendVia(client, channelId, content, log) {
     return channel.send(content);
   })();
   const timeout = new Promise(/**
-   * @param {any} _
-   * @param {any} reject
    */
   (_, reject) =>
     setTimeout(() => reject(new Error("notify: send timed out")), LAZY_SEND_TIMEOUT_MS),

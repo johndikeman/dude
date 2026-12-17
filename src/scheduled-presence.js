@@ -133,7 +133,7 @@ export async function releaseScheduledPresence({ log = () => {} } = {}) {
     /* nothing */
   }
   try {
-    client.user?.setActivity(/** @type {any} */ (null));
+    client.user?.setActivity(/** @type {string} */ (/** @type {unknown} */ (null)));
     log("scheduled-presence: presence cleared");
   } catch (e) {
     log(`scheduled-presence: failed to clear presence: ${e instanceof Error ? e.message : e}`);

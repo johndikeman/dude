@@ -36,22 +36,19 @@ import { execFile } from "child_process";
 
 // ---------------------------------------------------------------- pure API
 
-/** where the outbound-reply contract lives (dispatcher reapReplies).  * @param {any} cfgDir
- * @param {any} env
+/** where the outbound-reply contract lives (dispatcher reapReplies).  * cfgDir
 */
 export function repliesDir(cfgDir, env = process.env) {
   return env.DUDE2_REPLIES_DIR || path.join(cfgDir, "replies");
 }
 
-/** where file-drop spawn requests live (dispatcher pollDrops).  * @param {any} cfgDir
- * @param {any} env
+/** where file-drop spawn requests live (dispatcher pollDrops).  * cfgDir
 */
 export function queueDropDir(cfgDir, env = process.env) {
   return env.DUDE2_QUEUE_DROP_DIR || path.join(cfgDir, "queue.d");
 }
 
-/** where run presence notes live (dispatcher reapPresence).  * @param {any} cfgDir
- * @param {any} env
+/** where run presence notes live (dispatcher reapPresence).  * cfgDir
 */
 export function presenceDir(cfgDir, env = process.env) {
   return env.DUDE2_PRESENCE_DIR || path.join(cfgDir, "api", "presence");
@@ -61,15 +58,12 @@ export function presenceDir(cfgDir, env = process.env) {
  * build the discord_send reply payload. numbered choices render as
  * "reply 1/2/3" lines under the text (us2: numbered reply options, not
  * buttons). pure; tests assert the shape.
-  * @param {any} arg0
 */
-export function buildDiscordSend({ runId, text, choices = null, channelId = null }) {
+export function buildDiscordSend(/** @type {{runId:string, text:string, choices?:string[]|null, channelId?:string|null}} */ { runId, text, choices = null, channelId = null }) {
   if (!text || typeof text !== "string") throw new Error("discord_send: text is required");
   let full = text;
   if (Array.isArray(choices) && choices.length > 0) {
     full += "\n\n" + choices.map(/**
-     * @param {any} c
-     * @param {any} i
      */
     (c, i) => `${i + 1}. ${c}`).join("\n") + "\n\n(reply with the number)";
   }
@@ -78,9 +72,6 @@ export function buildDiscordSend({ runId, text, choices = null, channelId = null
 
 /**
  * write a reply file the dispatcher forwards to discord. fs-injectable.
-  * @param {any} cfgDir
- * @param {any} payload
- * @param {any} fsMod
 */
 export function fileDiscordSend(cfgDir, payload, fsMod = fs) {
   const dir = repliesDir(cfgDir);
@@ -95,10 +86,6 @@ export function fileDiscordSend(cfgDir, payload, fsMod = fs) {
  * ingests {purpose, context} entries (type "purpose" when purpose set,
  * "prompt" otherwise). fs-injectable; returns the queue-entry shape it
  * will normalize to.
-  * @param {any} cfgDir
- * @param {any} arg1
- * @param {any} fsMod
- * @param {any} env
 */
 export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = fs, env = process.env) {
   const dir = queueDropDir(cfgDir, env);
@@ -125,10 +112,6 @@ export function fileSpawnRun(cfgDir, { purpose = null, context = "" }, fsMod = f
 /**
  * write a presence note for this run. the dispatcher folds it into the
  * registry and the presence cycler surfaces it on discord. fs-injectable.
-  * @param {any} cfgDir
- * @param {any} runId
- * @param {any} text
- * @param {any} fsMod
 */
 export function filePresenceNote(cfgDir, runId, text, fsMod = fs) {
   const dir = presenceDir(cfgDir);
@@ -142,21 +125,15 @@ export function filePresenceNote(cfgDir, runId, text, fsMod = fs) {
  * op_read via the op CLI. only `op://` item refs are allowed (the
  * service-account vault); everything else is rejected before exec.
  * execImpl injectable for tests.
-  * @param {any} itemRef
- * @param {any} execImpl
 */
 export function opRead(itemRef, execImpl = defaultExec) {
   if (!itemRef || typeof itemRef !== "string" || !itemRef.startsWith("op://")) {
     throw new Error('op_read: itemRef must be an "op://..." item reference');
   }
   return new Promise(/**
-   * @param {any} resolve
-   * @param {any} reject
    */
   (resolve, reject) => {
     execImpl("op", ["read", itemRef], /**
-     * @param {any} err
-     * @param {any} stdout
      */
     (err, stdout) => {
       if (err) reject(new Error(`op_read failed: ${err.message}`));
@@ -166,15 +143,9 @@ export function opRead(itemRef, execImpl = defaultExec) {
 }
 
 /**
- * @param {any} cmd
- * @param {any} args
- * @param {any} cb
  */
 function defaultExec(cmd, args, cb) {
   execFile(cmd, args, { timeout: 15_000 }, /**
-   * @param {any} err
-   * @param {any} stdout
-   * @param {any} stderr
    */
   (err, stdout, stderr) =>
     cb(err, stdout || stderr),
@@ -188,9 +159,6 @@ function defaultExec(cmd, args, cb) {
  *   - $DUDE2_SESSION_DIR/<run>/*.jsonl (raw pi session transcripts)
  *   - $DUDE2_LOG_DIR/dispatcher.log
  * returns {source, file, line} snippets. fs-injectable, capped.
-  * @param {any} cfg
- * @param {any} query
- * @param {any} arg2
 */
 export function sessionQuery(cfg, query, { limit = 20, fsMod = fs } = {}) {
   if (!query || typeof query !== "string") throw new Error("session_query: query is required");
@@ -198,14 +166,8 @@ export function sessionQuery(cfg, query, { limit = 20, fsMod = fs } = {}) {
   const hits = [];
   const files = [];
     /**
-   * @param {any} dir
-   * @param {any} source
-   * @param {any} recurse
    */
 const scan = /**
- * @param {any} dir
- * @param {any} source
- * @param {any} recurse
  */(dir, source, recurse = false) => {
     try {
       for (const f of fsMod.readdirSync(dir)) {
@@ -241,7 +203,6 @@ const scan = /**
 // ------------------------------------------------------------ pi extension
 
 /**
- * @param {any} pi
  */
 export default function register(pi) {
   const cfgDir = process.env.DUDE2_CONFIG_DIR;
@@ -269,8 +230,6 @@ export default function register(pi) {
       required: ["text"],
     },
     /**
-     * @param {any} _id
-     * @param {any} params
      */
     async execute(_id, params) {
       const payload = buildDiscordSend({ runId, text: params.text, choices: params.choices ?? null, channelId: params.channelId ?? null });
@@ -294,8 +253,6 @@ export default function register(pi) {
       required: ["context"],
     },
     /**
-     * @param {any} _id
-     * @param {any} params
      */
     async execute(_id, params) {
       const res = fileSpawnRun(cfgDir, { purpose: params.purpose ?? null, context: params.context });
@@ -317,8 +274,6 @@ export default function register(pi) {
       required: ["text"],
     },
     /**
-     * @param {any} _id
-     * @param {any} params
      */
     async execute(_id, params) {
       const file = filePresenceNote(cfgDir, runId, String(params.text).slice(0, 200));
@@ -340,8 +295,6 @@ export default function register(pi) {
       required: ["itemRef"],
     },
     /**
-     * @param {any} _id
-     * @param {any} params
      */
     async execute(_id, params) {
       const value = await opRead(params.itemRef);
@@ -364,14 +317,11 @@ export default function register(pi) {
       required: ["query"],
     },
     /**
-     * @param {any} _id
-     * @param {any} params
      */
     async execute(_id, params) {
       const hits = sessionQuery(cfg, params.query, { limit: params.limit ?? 20 });
       const body = hits.length
         ? hits.map(/**
-         * @param {any} h
          */
         (h) => `[${h.source}] ${h.line}`).join("\n")
         : "no matches found";

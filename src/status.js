@@ -71,7 +71,7 @@ export function clearAgentStatus(client, log = () => {}) {
   presenceWanted = false;
   try {
     if (!client?.user) return;
-    client.user.setActivity(/** @type {any} */ (null));
+    client.user.setActivity(/** @type {string} */ (/** @type {unknown} */ (null)));
     log("status: presence cleared");
   } catch (e) {
     log(`status: failed to clear presence: ${e instanceof Error ? e.message : e}`);

@@ -96,11 +96,11 @@ export function logLine(cfg2, source, msg) {
   }
 }
 
-/** @param {string} source @param {string} msg */
-const log = /**
- * @param {any} source
- * @param {any} msg
- */(source, msg) => logLine(cfg, source, msg);
+/**
+ * @param {string} source
+ * @param {string} message
+ */
+const log = (source, message) => logLine(cfg, source, message);
 
 /**
  * recovery after an unclean dispatcher shutdown (deploy SIGTERM'ing the
@@ -122,7 +122,6 @@ const log = /**
  *    inert v1 one-shot file.
  *
  * idempotent: safe to call at every startup; also exported for tests.
-  * @param {any} arg0
 */
 export function recoverInterrupted({ config, db, log }) {
   // 1. presence: reconcile stale "running" registry entries (only at
@@ -152,7 +151,6 @@ export function recoverInterrupted({ config, db, log }) {
       if (existing) {
         const stillRunning = existing.status === "running" &&
           listRunning(config.agentsStateFile).some(/**
-           * @param {any} r
            */
           (r) => r.runId === existing.runId);
         if (stillRunning) {
@@ -181,7 +179,7 @@ export function recoverInterrupted({ config, db, log }) {
       }
       clearBreadcrumb(config.configDir);
     } catch (e) {
-      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${/** @type {any} */ (e)?.message || e}`);
+      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -240,13 +238,11 @@ export function ingestDiscordMessage(db, {
  * falls back to today's resume-in-thread behavior.
  *
  * exported for the real gateway; pure db/fs + registry so it is testable.
-  * @param {any} arg0
 */
 export function routeDiscordMessage({ config, db, msg }) {
   const existingRun = msg.channelId ? latestRunForChannel(db, msg.channelId) : null;
   const live = existingRun
     ? listRunning(config.agentsStateFile).some(/**
-     * @param {any} r
      */
     (r) => r.runId === existingRun)
     : false;
@@ -314,7 +310,6 @@ export function ingestFileDrop(db, filePath) {
  * engineering pipeline runs (purpose eng-orchestrator) get one thread per
  * project; supervisor runs without a project share the "engineering" thread.
  * non-engineering entries return null (they keep the old behavior).
-  * @param {any} entry
 */
 export function engineeringThreadKey(entry) {
   if (!entry) return null;
@@ -328,8 +323,7 @@ export function engineeringThreadKey(entry) {
   return project ? `project:${project}` : "engineering";
 }
 
-/** read/write the engineering thread registry (key -> discord channel id).  * @param {any} file
- * @param {any} fsMod
+/** read/write the engineering thread registry (key -> discord channel id).  * file
 */
 export function readEngineeringThreads(file, fsMod = fs) {
   try {
@@ -341,9 +335,6 @@ export function readEngineeringThreads(file, fsMod = fs) {
 }
 
 /**
- * @param {any} file
- * @param {any} threads
- * @param {any} fsMod
  */
 export function writeEngineeringThreads(file, threads, fsMod = fs) {
   fsMod.mkdirSync(path.dirname(file), { recursive: true });
@@ -356,7 +347,6 @@ export function writeEngineeringThreads(file, threads, fsMod = fs) {
  * the seed (name + first message) for a one-run session thread. the initial
  * message is what discord hangs the thread off, so keep it short and useful —
  * it names the trigger, not the whole context (which can be a 100KB checklist).
-  * @param {any} entry
 */
 export function sessionThreadSeed(entry = {}) {
   const purpose = entry.context?.match(/^purpose:\s*(\S+)/m)?.[1] ?? null;
@@ -379,8 +369,6 @@ export function sessionThreadSeed(entry = {}) {
  * (and seeds) the thread on first use, then reuses it for every later stage.
  * best-effort: a missing gateway/permission must never block the run (it just
  * falls back to the configured notify channel, as before).
-  * @param {any} entry
- * @param {any} arg1
 */
 export async function prepareEngineeringThread(entry, { config, gateway, fsMod = fs }) {
   const key = engineeringThreadKey(entry);
@@ -422,8 +410,6 @@ export async function prepareEngineeringThread(entry, { config, gateway, fsMod =
  * file-watch/schedule runs inherit or create one. engineering keeps its
  * stable per-project threads (one pipeline = one thread across stages).
  * best-effort: thread creation failure falls back to the notify channel.
-  * @param {any} entry
- * @param {any} arg1
 */
 export async function prepareSessionThread(entry, { config, gateway, fsMod = fs }) {
   if (engineeringThreadKey(entry)) {
@@ -447,10 +433,10 @@ export async function prepareSessionThread(entry, { config, gateway, fsMod = fs 
  * gateway + spawner so e2e runs it against mocks.
  * @param {{
  *   config?: ReturnType<typeof import("./config.js").loadConfig>,
- *   db?: any,
+ *   db?,
  *   spawnRunImpl?: Function,
- *   gateway?: any,
- *   logDb?: any,
+ *   gateway?,
+ *   logDb?,
  * }} [opts]
  */
 export function createDispatcher({
@@ -464,7 +450,7 @@ export function createDispatcher({
   /** @type {Record<string, string>} */
   const threadToRun = {}; // channelId -> runId (us2.1 mapping)
   /** @type {Record<string,{runId:string, child:SpawnedChild}>} */
-  /** @type {Record<string, {runId:string, child:any}>} */
+  /** @type {Record<string, {runId:string, child}>} */
   const runsByQueue = {}; // queueId -> {runId, child}
   /** @type {Record<string,string>} */
   /** @type {Record<string, string>} */
@@ -474,7 +460,6 @@ export function createDispatcher({
   const logIndex = logDb ?? openLogIndex(config);
 
     /**
-   * @param {any} entry
    */
 function spawnEntry(entry) {
     const runId = entry.runId || newRunId();
@@ -603,7 +588,6 @@ function spawnEntry(entry) {
     let files = [];
     try {
       files = fs.readdirSync(repliesDir).filter(/**
-       * @param {any} f
        */
       (f) => f.endsWith(".json"));
     } catch {
@@ -640,7 +624,6 @@ function spawnEntry(entry) {
     let files = [];
     try {
       files = fs.readdirSync(dir).filter(/**
-       * @param {any} f
        */
       (f) => f.endsWith(".json"));
     } catch {
@@ -656,7 +639,7 @@ function spawnEntry(entry) {
         }
         fs.unlinkSync(full);
       } catch (e) {
-        log("dispatcher", `presence file ${f} unreadable: ${/** @type {any} */ (e)?.message || e}`);
+        log("dispatcher", `presence file ${f} unreadable: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
   }
@@ -664,11 +647,9 @@ function spawnEntry(entry) {
   /** free slots whose run is no longer live (crash/restart recovery). */
   function reapWorkspacePool() {
     const live = new Set(listRunning(config.agentsStateFile).map(/**
-     * @param {any} r
      */
     (r) => r.runId));
     const n = reapWorkspaces(db, { isRunAlive: /**
-     * @param {any} runId
      */
     (runId) => live.has(runId) });
     if (n > 0) log("dispatcher", `workspace pool: quarantined ${n} slot${n === 1 ? "" : "s"} from dead runs`);
@@ -685,7 +666,6 @@ function spawnEntry(entry) {
     threadToRun,
     /** @param {{channelId:string, content:string, messageId:string}} msg */
     ingestDiscordMessage: /**
-     * @param {any} msg
      */
     (msg) => {
       // a reply in a live run's thread is a cut-in (see routeDiscordMessage);
@@ -694,7 +674,6 @@ function spawnEntry(entry) {
     },
     /** @param {string} f */
     ingestFileDrop: /**
-     * @param {any} f
      */
     (f) => ingestFileDrop(db, f),
   };
@@ -702,7 +681,7 @@ function spawnEntry(entry) {
 
 /** the real spawner: detached child per run (cgroup caps land in phase 1 nix).
  * stdout/stderr are piped so the dispatcher can source-tag them into the
- * unified run log (phase 4); stub spawners used in e2e may not emit them.  * @param {any} inv
+ * unified run log (phase 4); stub spawners used in e2e may not emit them.  * inv
 */
 export function spawnRun(inv) {
   const child = spawn(inv.cmd, inv.args, {
@@ -714,23 +693,21 @@ export function spawnRun(inv) {
   return child;
 }
 
-/** feed run stdout/stderr lines into the unified log as pi-stdout.  * @param {any} config
- * @param {any} logIndex
- * @param {any} runId
- * @param {any} child
-*/
+/** feed run stdout/stderr lines into the unified log as pi-stdout.
+ * @param {import("../types.js").DudeConfig} config
+ * @param {import('node:sqlite').DatabaseSync} logIndex
+ * @param {string} runId
+ * @param {SpawnedChild} child
+ */
 export function captureRunOutput(config, logIndex, runId, child) {
-    /**
-   * @param {any} stream
+  /**
+   * @param {NodeJS.ReadableStream|null|undefined} stream
    */
-const drain = /**
- * @param {any} stream
- */(stream) => {
+  const drain = (stream) => {
     if (!stream) return;
     let buf = "";
     stream.setEncoding("utf8");
     stream.on("data", /**
-     * @param {any} chunk
      */
     (chunk) => {
       buf += chunk;
@@ -746,16 +723,13 @@ const drain = /**
   drain(child.stderr);
 }
 
-/** after a run exits, point the log at its pi session transcript.  * @param {any} config
- * @param {any} logIndex
- * @param {any} runId
+/** after a run exits, point the log at its pi session transcript.  * config
 */
 function recordSessionRefFromDir(config, logIndex, runId) {
   const dir = path.join(config.sessionDir, runId);
   let files = [];
   try {
     files = fs.readdirSync(dir).filter(/**
-     * @param {any} f
      */
     (f) => f.endsWith(".jsonl"));
   } catch {
@@ -802,11 +776,9 @@ if (isMain) {
       const { createGateway } = await import("./discord-gateway.js");
       const gw = await createGateway(cfg, {
         isTrackedThread: /**
-         * @param {any} channelId
          */
         (channelId) => Boolean(latestRunForChannel(db, channelId)),
         onMessage: /**
-         * @param {any} msg
          */
         (msg) => {
           // live run thread -> cut-in; finished run -> queued resume
@@ -818,7 +790,6 @@ if (isMain) {
         client: gw.client,
         stateFile: cfg.agentsStateFile,
         log: /**
-         * @param {any} m
          */
         (m) => log("presence", m),
       });
@@ -887,14 +858,14 @@ if (isMain) {
             cfg,
             db,
             onObserve: /**
-             * @param {any} ev
+             * @param {{key:string, hash:string}} ev
              */
             (ev) => log("file-watch", `change detected in ${ev.key} (${ev.hash.slice(0, 8)}); fires in ${Math.round(cfg.fileQuietMs / 60000)}m if quiet`),
           })) {
             log("file-watch", `${fired.key} quiet period elapsed -> queue #${fired.queueId}`);
           }
         } catch (e) {
-          log("file-watch", `poll failed: ${/** @type {any} */ (e)?.message || e}`);
+          log("file-watch", `poll failed: ${e instanceof Error ? e.message : String(e)}`);
         }
       }, cfg.fileWatchPollMs);
       watchTimer.unref?.();

@@ -5,18 +5,15 @@ import path from "path";
 import { enqueue } from "./queue.js";
 
 /**
- * @param {any} content
  */
 export function checklistHash(content) {
   const lines = content.split("\n").filter(/**
-   * @param {any} line
    */
   (line) => /^\s*- \[[ xX]\]/.test(line));
   return crypto.createHash("sha256").update(lines.join("\n")).digest("hex");
 }
 
 /**
- * @param {any} cfg
  */
 export function watchSpecs(cfg) {
   return [
@@ -24,7 +21,6 @@ export function watchSpecs(cfg) {
       key: "dude2-tasks",
       file: cfg.tasksFile,
       entry: /**
-       * @param {any} content
        */
       (content) => ({
         source: "file-watch",
@@ -38,7 +34,6 @@ export function watchSpecs(cfg) {
       key: "ai-projects",
       file: cfg.projectsFile,
       entry: /**
-       * @param {any} content
        */
       (content) => ({
         source: "file-watch",
@@ -52,18 +47,17 @@ export function watchSpecs(cfg) {
 }
 
 /**
- * @param {any} content
  */
 function checklist(content) {
   return content.split("\n").filter(/**
-   * @param {any} line
    */
   (line) => /^\s*- \[[ xX]\]/.test(line)).join("\n");
 }
 
-/** poll both indexes; baseline first sight, then fire only after quietMs without edits.  * @param {any} arg0
-*/
-export function pollWatchFiles({
+/** poll both indexes; baseline first sight, then fire only after quietMs without edits. */
+export function pollWatchFiles(/**
+ * @type {{cfg:import("../types.js").DudeConfig, db:import('node:sqlite').DatabaseSync, now?:number, fsMod?:typeof import("node:fs"), enqueueImpl?:typeof enqueue, onObserve?:((ev:{key:string, hash:string, replaced:boolean})=>void)|null}}
+ */ {
   cfg,
   db,
   now = Date.now(),
@@ -118,8 +112,6 @@ export function pollWatchFiles({
  * re-baselined at write time by the dude2-watch-state-sync pi extension
  * (src/dude2/watch-state-sync.js), which attributes a change to the tool call
  * that made it instead of to the run's end.
-  * @param {any} file
- * @param {any} fsMod
 */
 
 function readState(file, fsMod) {
@@ -132,9 +124,6 @@ function readState(file, fsMod) {
 }
 
 /**
- * @param {any} file
- * @param {any} state
- * @param {any} fsMod
  */
 function writeState(file, state, fsMod) {
   fsMod.mkdirSync(path.dirname(file), { recursive: true });

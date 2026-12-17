@@ -40,7 +40,7 @@ export function persistSystemPrompt({ session, sessionManager, log = () => {} })
     return { id, hash };
   } catch (e) {
     // preserving the prompt must never break a run
-    log(`system-prompt: failed to record system prompt: ${/** @type {any} */ (e)?.message || e}`);
+    log(`system-prompt: failed to record system prompt: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   }
 }

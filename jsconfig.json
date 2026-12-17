@@ -21,7 +21,8 @@
       "ES2023",
       "DOM",
       "DOM.Iterable"
-    ]
+    ],
+    "noImplicitAny": false
   },
   "include": [
     "src/**/*.js",

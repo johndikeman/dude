@@ -23,9 +23,9 @@ import fs from "fs";
 import path from "path";
 import { runEntries as defaultEntriesFn } from "./logging.js";
 
-/** build one langfuse-ish trace record for a run.  * @param {any} arg0
+/** build one langfuse-ish trace record for a run.  * arg0
 */
-export function buildTrace({ runId, purpose = null, startedAt = null, metadata = {} }) {
+export function buildTrace(/** @type {{runId:string, purpose?:string|null, startedAt?:string|null, metadata?:Record<string, unknown>}} */ { runId, purpose = null, startedAt = null, metadata = {} }) {
   return {
     id: `trace-${runId}`,
     timestamp: startedAt ?? new Date().toISOString(),
@@ -35,12 +35,10 @@ export function buildTrace({ runId, purpose = null, startedAt = null, metadata =
   };
 }
 
-/** build langfuse-ish observation records from a run's log entries.  * @param {any} arg0
+/** build langfuse-ish observation records from a run's log entries.  * arg0
 */
 export function buildObservations({ runId, entries = [] }) {
   return entries.map(/**
-   * @param {any} e
-   * @param {any} i
    */
   (e, i) => ({
     id: `obs-${runId}-${e.id ?? i}`,
@@ -55,16 +53,11 @@ export function buildObservations({ runId, entries = [] }) {
 /**
  * export a single run. tries supabase REST when configured; falls back to
  * writing JSONL files under the export dir. returns where it went.
-  * @param {any} cfg
- * @param {any} db
- * @param {any} runId
- * @param {any} arg3
 */
-export async function exportRun(cfg, db, runId, { listRunsFn = null, entriesFn = null, fetchImpl = fetch } = {}) {
+export async function exportRun(cfg, db, runId, /** @type {{listRunsFn?:((db:import("node:sqlite").DatabaseSync, opts:object)=>{run_id?:unknown, purpose?:string|null, started_at?:string|null}[])|null, entriesFn?:((db:import("node:sqlite").DatabaseSync, runId:string, opts:object)=>unknown[])|null, fetchImpl?:typeof fetch}} */ { listRunsFn = null, entriesFn = null, fetchImpl = fetch } = {}) {
   const runs = listRunsFn ? listRunsFn(db, {}) : [];
   const entries = entriesFn ? entriesFn(db, runId, {}) : db ? defaultEntriesFn(db, runId, {}) : [];
   const run = runs.find(/**
-   * @param {any} r
    */
   (r) => r.run_id === runId) ?? null;
   const trace = buildTrace({ runId, purpose: run?.purpose ?? null, startedAt: run?.started_at ?? null });
@@ -93,13 +86,10 @@ export async function exportRun(cfg, db, runId, { listRunsFn = null, entriesFn =
   return { target: "disk", file, observations: observations.length };
 }
 
-/** export every completed run (backfill / scheduled exporter pass).  * @param {any} cfg
- * @param {any} db
- * @param {any} fns
+/** export every completed run (backfill / scheduled exporter pass).  * cfg
 */
 export async function exportAll(cfg, db, fns = {}) {
   const runs = (fns.listRunsFn ?? (/**
-   * @param {any} d
    */
   (d) => d.prepare("SELECT run_id FROM runs WHERE ended_at IS NOT NULL").all()))(db);
   const out = [];

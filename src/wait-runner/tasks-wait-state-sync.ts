@@ -13,12 +13,13 @@ import { syncAllIndexWaitState, INDEX_FILES, tasksFile } from "./tasks-wait-stat
  * are logged to stderr and never thrown into the agent loop.
  */
 export default function (pi: ExtensionAPI) {
-  pi.on("tool_execution_end", async (event: any) => {
+  pi.on("tool_execution_end", async (event) => {
     try {
-      const name = event?.toolName;
+      const ev = event as unknown as { toolName?: string; args?: { path?: unknown }; input?: { path?: unknown } };
+      const name = ev.toolName;
       if (name !== "edit" && name !== "write") return;
       // both tools take a `path` param; defensive across shapes
-      const p = event?.args?.path ?? event?.input?.path;
+      const p = ev.args?.path ?? ev.input?.path;
       if (!p) return;
       const tracked = INDEX_FILES.some(({ file }) => String(p) === file());
       if (!tracked) return;
@@ -29,8 +30,8 @@ export default function (pi: ExtensionAPI) {
       } else {
         console.error(`[tasks-wait-state] index file unreadable after ${name} of ${p}; nothing to sync`);
       }
-    } catch (err: any) {
-      console.error(`[tasks-wait-state] sync failed: ${err?.message ?? err}`);
+    } catch (err) {
+      console.error(`[tasks-wait-state] sync failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 }

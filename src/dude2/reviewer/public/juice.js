@@ -8,7 +8,7 @@ import { juiceEnabled, annotationSheetOffset } from "./shared.js";
 const params = new URLSearchParams(location.search);
 const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 const enabled = juiceEnabled({ reducedMotion, juiceParam: params.get("juice") });
-const gsap = /** @type {any} */ (window).gsap ?? null;
+const gsap = /** @type {{gsap?: unknown}} */ (window).gsap ?? null;
 let animations = [];
 let screenTween = null;
 

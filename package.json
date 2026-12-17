@@ -14,7 +14,7 @@
   },
   "scripts": {
     "start": "node src/index.js",
-    "typecheck": "tsc -p jsconfig.json",
+    "typecheck": "tsc -p jsconfig.json && eslint src",
     "test": "node --test test/*.js test_*.js"
   },
   "exports": {
@@ -31,6 +31,9 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.5",
-    "typescript": "^5.9.3"
+    "eslint": "^10.17.0",
+    "eslint-plugin-jsdoc": "^65.8.6",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
   }
 }

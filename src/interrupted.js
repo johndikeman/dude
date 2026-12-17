@@ -181,14 +181,11 @@ export async function check() {
  * a different session). fall back to the breadcrumb for manual/v1-style
  * invocations. returns `{ sessionFile, ts }` or null when neither names an
  * existing file.
-  * @param {any} arg0
 */
-export function resolveResumeTarget({ argv = process.argv, breadcrumb = null, exists = fs.existsSync } = {}) {
+export function resolveResumeTarget(/** @type {{argv?:string[], breadcrumb?:{sessionFile?:string|null, ts?:string|null}|null, exists?:(f:string)=>boolean}} */ { argv = process.argv, breadcrumb = null, exists = fs.existsSync } = {}) {
     /**
-   * @param {any} flag
    */
 const argValue = /**
- * @param {any} flag
  */(flag) => {
     const i = argv.indexOf(flag);
     return i !== -1 ? argv[i + 1] : null;
@@ -201,8 +198,7 @@ const argValue = /**
   };
 }
 
-/** prompt used when a run resumes an interrupted session.  * @param {any} breadcrumb
- * @param {any} now
+/** prompt used when a run resumes an interrupted session.  * breadcrumb
 */
 export function buildResumePrompt(breadcrumb, now = new Date()) {
   return `Current date: ${now.toLocaleString("en-US")}

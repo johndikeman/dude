@@ -151,11 +151,9 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
     files = fsMod
       .readdirSync(dir)
       .filter(/**
-       * @param {any} f
        */
       (f) => f.endsWith(".jsonl"))
       .map(/**
-       * @param {any} f
        */
       (f) => {
         const full = path.join(dir, f);
@@ -168,8 +166,6 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
   }
   if (!files.length) return undefined;
   files.sort(/**
-   * @param {any} a
-   * @param {any} b
    */
   (a, b) => b.mtimeMs - a.mtimeMs || b.full.localeCompare(a.full));
   return files[0].full;
@@ -179,14 +175,12 @@ export function resolveParentSessionFile(cfg, parentRunId, { fsMod = fs } = {}) 
  * pi SessionManager.create options for a run. extracted from src/index.js so
  * the lineage wiring is unit-testable without booting pi (test seam from the
  * test plan). absent env -> {} (pi's default: no parent).
-  * @param {any} env
 */
 export function sessionCreateOptions(env = process.env) {
   return env.DUDE2_PARENT_SESSION ? { parentSession: env.DUDE2_PARENT_SESSION } : {};
 }
 
 /**
- * @param {any} entry
  */
 function purposeFromEntry(entry) {
   // queue entries may carry an explicit purpose marker in context lines

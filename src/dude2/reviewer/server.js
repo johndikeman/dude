@@ -52,16 +52,12 @@ const MIME = {
 };
 
 /**
- * @param {any} res
  */
 function acceptsGzip(res) {
   return /\bgzip\b/.test(String(res.req?.headers?.["accept-encoding"] ?? ""));
 }
 
 /**
- * @param {any} res
- * @param {any} status
- * @param {any} body
  */
 function json(res, status, body) {
   let payload = Buffer.from(JSON.stringify(body));
@@ -89,10 +85,6 @@ const STREAM_BATCH = 80;
  * NDJSON overview stream: stats, then tree-ordered session rows in small
  * batches, then the compact tree. the first batch leaves the server almost
  * immediately so the reviewer paints before the full payload is transferred.
-  * @param {any} req
- * @param {any} res
- * @param {any} db
- * @param {any} opts
 */
 async function streamOverview(req, res, db, opts) {
   const { rows, tree, stats: totals } = overviewRows(db, opts);
@@ -125,17 +117,14 @@ async function streamOverview(req, res, db, opts) {
 
   const flush = () =>
     new Promise(/**
-     * @param {any} resolve
      */
     (resolve) => {
       if (!gz) return resolve(undefined);
       gz.flush(zlib.constants.Z_SYNC_FLUSH, () => resolve(undefined));
     });
     /**
-   * @param {any} obj
    */
 const write = /**
- * @param {any} obj
  */async (obj) => {
     if (closed) return false;
     if (!sink.write(`${JSON.stringify(obj)}\n`)) {
@@ -163,8 +152,6 @@ const write = /**
 }
 
 /**
- * @param {any} header
- * @param {any} name
  */
 function cookieValue(header, name) {
   for (const part of String(header ?? "").split(";")) {
@@ -175,8 +162,6 @@ function cookieValue(header, name) {
 }
 
 /**
- * @param {any} cfg
- * @param {any} req
  */
 function authorized(cfg, req) {
   if (!cfg.reviewToken) return true;
@@ -186,13 +171,9 @@ function authorized(cfg, req) {
 }
 
 /**
- * @param {any} req
- * @param {any} limit
  */
 function readBody(req, limit = BODY_LIMIT) {
   return new Promise(/**
-   * @param {any} resolve
-   * @param {any} reject
    */
   (resolve, reject) => {
     let size = 0;
@@ -200,7 +181,6 @@ function readBody(req, limit = BODY_LIMIT) {
     /** @type {Buffer[]} */
     const chunks = [];
     req.on("data", /**
-     * @param {any} chunk
      */
     (chunk) => {
       if (tooLarge) return; // drain the rest so the 413 can be written
@@ -230,8 +210,6 @@ function readBody(req, limit = BODY_LIMIT) {
  * cap an item for the detail/list payload. keeps small fixtures intact, drops
  * full-body fields, and keeps the serialized item around 8 KB. system prompts
  * are exempt: they are small and truncating them hid the skills manifest.
-  * @param {any} item
- * @param {any} limit
 */
 export function previewItem(item, limit = PREVIEW_LIMIT) {
   if (item?.kind === "systemPrompt") {
@@ -268,8 +246,7 @@ export function previewItem(item, limit = PREVIEW_LIMIT) {
   };
 }
 
-/** cap an item for the lazy full-body endpoint (32 KB per string body).  * @param {any} item
- * @param {any} limit
+/** cap an item for the lazy full-body endpoint (32 KB per string body).  * item
 */
 export function fullItem(item, limit = FULL_LIMIT) {
   const clone = JSON.parse(JSON.stringify(item));
@@ -285,10 +262,6 @@ export function fullItem(item, limit = FULL_LIMIT) {
 }
 
 /**
- * @param {any} req
- * @param {any} res
- * @param {any} urlPath
- * @param {any} fsMod
  */
 function serveStatic(req, res, urlPath, fsMod) {
   const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
@@ -311,12 +284,10 @@ function serveStatic(req, res, urlPath, fsMod) {
   res.end(data);
 }
 
-/** create the server. port 0 is allowed for ephemeral tests.  * @param {any} arg0
+/** create the server. port 0 is allowed for ephemeral tests.  * arg0
 */
-export function createServer({ cfg, db, fsMod = fs, sync = null }) {
+export function createServer(/** @type {{cfg: import("../../types.js").DudeConfig, db: import("node:sqlite").DatabaseSync, fsMod?: typeof import("node:fs"), sync?: (()=>unknown)|null}} */ { cfg, db, fsMod = fs, sync = null }) {
   const server = http.createServer(/**
-   * @param {any} req
-   * @param {any} res
    */
   async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -376,7 +347,6 @@ export function createServer({ cfg, db, fsMod = fs, sync = null }) {
         return json(res, 200, {
           session: got.session,
           items: got.items.map(/**
-           * @param {any} i
            */
           (i) => previewItem(i)),
         });
@@ -440,7 +410,7 @@ export function createServer({ cfg, db, fsMod = fs, sync = null }) {
       }
       return json(res, 404, { error: "not found" });
     } catch (e) {
-      const err = /** @type {any} */ (e);
+      const err = /** @type {{status?:number, message?:string}} */ (e);
       if (err?.status) return json(res, err.status, { error: err.message });
       return json(res, 500, { error: err?.message || "internal error" });
     }
@@ -448,13 +418,9 @@ export function createServer({ cfg, db, fsMod = fs, sync = null }) {
   return {
     server,
     /**
-     * @param {any} port
-     * @param {any} host
      */
     listen(port = cfg.reviewPort ?? 4723, host = "127.0.0.1") {
       return new Promise(/**
-       * @param {any} resolve
-       * @param {any} reject
        */
       (resolve, reject) => {
         server.once("error", reject);
@@ -463,7 +429,6 @@ export function createServer({ cfg, db, fsMod = fs, sync = null }) {
     },
     close() {
       return new Promise(/**
-       * @param {any} resolve
        */
       (resolve) => server.close(() => resolve(undefined)));
     },

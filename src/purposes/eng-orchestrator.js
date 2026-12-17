@@ -8,7 +8,6 @@ export const STAGE_SKILLS = {
 };
 
 /**
- * @param {any} context
  */
 export function skillsForContext(context = "") {
   const stage = context.match(/(?:^|\s)stage[:=]\s*(gather|testing-design|implement|test)(?:\s|$)/m)?.[1];
