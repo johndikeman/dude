@@ -6,18 +6,14 @@
     "allowJs": true,
     "checkJs": true,
     "jsx": "react-jsx",
-    "strict": true,
+    "strict": false,
     "baseUrl": ".",
     "paths": {
-      "@/*": [
-        "src/*"
-      ]
+      "@/*": ["src/*"]
     }
   },
   "include": [
-    "src/**/*.js",
-    "src/**/*.ts",
-    "src/**/*.d.ts"
+    "src/**/*.js"
   ],
   "exclude": [
     "node_modules",

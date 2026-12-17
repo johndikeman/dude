@@ -43,10 +43,7 @@ export const TRANSIENT_SWALLOW_CAP = 10;
 const SWALLOW_WINDOW_MS = 60_000;
 
 /** true when this error is a transient network error from the ws layer
- * (or node's tls/undici internals)
- * @param {unknown} err
- * @returns {boolean}
- */
+ * (or node's tls/undici internals) */
 export function isTransientWsError(err) {
   if (!err || err instanceof Error === false) return false;
   const stack = err.stack || "";
@@ -60,7 +57,6 @@ export function isTransientWsError(err) {
 }
 
 /** ring of recent swallow timestamps + rate check */
-/** @type {number[]} */
 const swallowTimes = [];
 export function swallowRateExceeded(now = Date.now()) {
   while (swallowTimes.length && now - swallowTimes[0] > SWALLOW_WINDOW_MS) swallowTimes.shift();

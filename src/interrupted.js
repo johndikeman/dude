@@ -24,10 +24,6 @@ import path from "path";
 export const RESUME_ONESHOT_TTL_MS = 24 * 60 * 60 * 1000;
 export const RESUME_ONESHOT_NAME = "resume-interrupted";
 
-/**
- * @param {string} [configDir]
- * @returns {string}
- */
 export function breadcrumbFile(configDir = process.env.DUDE_CONFIG_DIR || path.join(process.env.HOME || "/tmp", ".config/dude")) {
   return path.join(configDir, "interrupted.json");
 }
@@ -52,11 +48,6 @@ export function userFunctionsDir() {
  * interrupted marker. this tries every known spelling and throws only
  * when none exist, so the caller can still log it.
  */
-/**
- * @param {{appendEntry?: Function, appendCustomEntry?: Function, sessionManager?: {appendCustomEntry?: Function}}} session
- * @param {string} customType
- * @param {unknown} data
- */
 export function appendSessionMarker(session, customType, data) {
   let lastErr;
   if (typeof session.appendEntry === "function") {
@@ -71,9 +62,7 @@ export function appendSessionMarker(session, customType, data) {
   throw lastErr || new Error(`no custom-entry append API on pi session (tried appendEntry/appendCustomEntry/sessionManager)`);
 }
 
-/** write the interrupted breadcrumb. returns the breadcrumb object.
- * @param {{reason?: string, sessionFile?: string|null, purpose?: string|null, configDir?: string}} [opts]
- */
+/** write the interrupted breadcrumb. returns the breadcrumb object. */
 export function writeBreadcrumb({ reason, sessionFile, purpose = null, configDir } = {}) {
   const file = breadcrumbFile(configDir);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -87,10 +76,7 @@ export function writeBreadcrumb({ reason, sessionFile, purpose = null, configDir
   return bc;
 }
 
-/** read the breadcrumb; null when missing/corrupt/stale past TTL.
- * @param {{configDir?: string, ttlMs?: number, now?: number}} [opts]
- * @returns {{ts:string, reason:string, sessionFile:string|null, purpose:string|null}|null}
- */
+/** read the breadcrumb; null when missing/corrupt/stale past TTL. */
 export function readBreadcrumb({ configDir, ttlMs = RESUME_ONESHOT_TTL_MS, now = Date.now() } = {}) {
   try {
     const bc = JSON.parse(fs.readFileSync(breadcrumbFile(configDir), "utf8"));
@@ -101,9 +87,7 @@ export function readBreadcrumb({ configDir, ttlMs = RESUME_ONESHOT_TTL_MS, now =
   }
 }
 
-/** delete the breadcrumb (the resume path consumes it).
- * @param {string} [configDir]
- */
+/** delete the breadcrumb (the resume path consumes it). */
 export function clearBreadcrumb(configDir) {
   try { fs.unlinkSync(breadcrumbFile(configDir)); } catch { /* gone */ }
 }
@@ -112,7 +96,6 @@ export function clearBreadcrumb(configDir) {
  * write the resume one-shot wait function. fixed name → at most one
  * pending resume; a newer kill overwrites the older one. returns the
  * path written.
- * @param {{reason?: string, ts?: string, sessionFile?: string|null, purpose?: string|null, dir?: string, configDir?: string}} [opts]
  */
 export function writeResumeOneShot({ reason, ts, sessionFile, purpose = null, dir = userFunctionsDir(), configDir } = {}) {
   fs.mkdirSync(dir, { recursive: true });
@@ -150,11 +133,7 @@ export async function check() {
   return file;
 }
 
-/** prompt used when a run resumes an interrupted session.
- * @param {{ts?: string}|null} breadcrumb
- * @param {Date} [now]
- * @returns {string}
- */
+/** prompt used when a run resumes an interrupted session. */
 export function buildResumePrompt(breadcrumb, now = new Date()) {
   return `Current date: ${now.toLocaleString("en-US")}
 

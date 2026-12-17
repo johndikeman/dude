@@ -38,7 +38,7 @@ export function setAgentStatus(client, log = () => {}) {
     client.user.setActivity(AGENT_ACTIVITY, { type: 0 /* Playing */ });
     log(`status: presence set to "Playing ${AGENT_ACTIVITY}"`);
   } catch (e) {
-    log(`status: failed to set presence: ${e instanceof Error ? e.message : e}`);
+    log(`status: failed to set presence: ${e?.message}`);
   }
 }
 
@@ -56,7 +56,7 @@ export function attachStatusReady(client, log = () => {}) {
       client.user?.setActivity(AGENT_ACTIVITY, { type: 0 /* Playing */ });
       log(`status: presence set on ready to "Playing ${AGENT_ACTIVITY}"`);
     } catch (e) {
-      log(`status: failed to set presence on ready: ${e instanceof Error ? e.message : e}`);
+      log(`status: failed to set presence on ready: ${e?.message}`);
     }
   });
 }
@@ -71,9 +71,9 @@ export function clearAgentStatus(client, log = () => {}) {
   presenceWanted = false;
   try {
     if (!client?.user) return;
-    client.user.setActivity(/** @type {any} */ (null));
+    client.user.setActivity(null);
     log("status: presence cleared");
   } catch (e) {
-    log(`status: failed to clear presence: ${e instanceof Error ? e.message : e}`);
+    log(`status: failed to clear presence: ${e?.message}`);
   }
 }

@@ -21,14 +21,10 @@ import { startTypingLoop } from "./typing.js";
 
 const LOGIN_TIMEOUT_MS = 15_000;
 
-/** @typedef {{client: import('discord.js').Client, stopTyping: () => void}} ActivePresence */
-
 // module state: null when no scheduled run is holding a presence client
-/** @type {ActivePresence|null} */
 let active = null;
 // in-flight acquire — releaseScheduledPresence waits for it so a run that
 // ends before the async login finishes still tears the client down
-/** @type {Promise<ActivePresence|null>|null} */
 let pending = null;
 
 /**
@@ -36,8 +32,8 @@ let pending = null;
  * + typing indicator in the notify channel. no-op when a run is already
  * holding one (returns the same client). resolves null when discord is
  * unavailable (no token / no channel / login timeout / gateway error).
- * @param {{log?: (info: string) => void, clientFactory?: () => import('discord.js').Client}} [options]
- * @returns {Promise<ActivePresence | null>}
+ * @param {{log?: (info: string) => void}} [options]
+ * @returns {Promise<{client: import('discord.js').Client} | null>}
  */
 export async function acquireScheduledPresence({ log = () => {}, clientFactory } = {}) {
   if (active) return active;
@@ -48,10 +44,6 @@ export async function acquireScheduledPresence({ log = () => {}, clientFactory }
   return pending;
 }
 
-/**
- * @param {{log?: (info:string)=>void, clientFactory?: () => import('discord.js').Client, loginTimeoutMs?: number}} [opts]
- * @returns {Promise<ActivePresence|null>}
- */
 async function acquireScheduledPresenceInner({ log = () => {}, clientFactory, loginTimeoutMs = LOGIN_TIMEOUT_MS } = {}) {
   const token = process.env.DISCORD_TOKEN;
   if (!token) {
@@ -67,24 +59,24 @@ async function acquireScheduledPresenceInner({ log = () => {}, clientFactory, lo
   const client = clientFactory ? clientFactory() : new Client({ intents: [GatewayIntentBits.Guilds] });
   try {
     await loginWithTimeout(client, token, log, loginTimeoutMs);
-    client.user?.setActivity(AGENT_ACTIVITY, { type: 0 /* Playing */ });
+    await client.user.setActivity(AGENT_ACTIVITY, { type: 0 /* Playing */ });
     log(`scheduled-presence: presence set to "Playing ${AGENT_ACTIVITY}"`);
     let stopTyping = () => {};
     try {
       const channel = await client.channels.fetch(channelId);
-      if (channel && "sendTyping" in channel && typeof channel.sendTyping === "function") {
-        stopTyping = startTypingLoop(/** @type {{sendTyping: () => Promise<unknown>}} */ (channel), { log });
+      if (channel && typeof channel.sendTyping === "function") {
+        stopTyping = startTypingLoop(channel, { log });
       } else {
         log("scheduled-presence: notify channel not sendable; no typing indicator");
       }
     } catch (e) {
-      log(`scheduled-presence: typing indicator failed: ${e instanceof Error ? e.message : e}`);
+      log(`scheduled-presence: typing indicator failed: ${e?.message || e}`);
     }
     active = { client, stopTyping };
     log("scheduled-presence: acquired");
     return active;
   } catch (e) {
-    log(`scheduled-presence: failed to acquire: ${e instanceof Error ? e.message : e}`);
+    log(`scheduled-presence: failed to acquire: ${e?.message || e}`);
     try {
       await client.destroy();
     } catch {
@@ -127,27 +119,21 @@ export async function releaseScheduledPresence({ log = () => {} } = {}) {
     /* nothing */
   }
   try {
-    client.user?.setActivity(/** @type {any} */ (null));
+    await client.user?.setActivity(null);
     log("scheduled-presence: presence cleared");
   } catch (e) {
-    log(`scheduled-presence: failed to clear presence: ${e instanceof Error ? e.message : e}`);
+    log(`scheduled-presence: failed to clear presence: ${e?.message || e}`);
   }
   try {
     await client.destroy();
     log("scheduled-presence: released");
   } catch (e) {
-    log(`scheduled-presence: failed to destroy client: ${e instanceof Error ? e.message : e}`);
+    log(`scheduled-presence: failed to destroy client: ${e?.message || e}`);
   }
 }
 
-/** login with a hard timeout so a hung gateway can never delay the run
- * @param {import('discord.js').Client} client
- * @param {string} token
- * @param {(info:string)=>void} log
- * @param {number} [timeoutMs]
- */
+/** login with a hard timeout so a hung gateway can never delay the run */
 async function loginWithTimeout(client, token, log, timeoutMs = LOGIN_TIMEOUT_MS) {
-  /** @type {Promise<void>} */
   const ready = new Promise((resolve, reject) => {
     const t = setTimeout(
       () => reject(new Error("scheduled-presence: discord login timed out")),
@@ -157,7 +143,7 @@ async function loginWithTimeout(client, token, log, timeoutMs = LOGIN_TIMEOUT_MS
       clearTimeout(t);
       resolve();
     });
-    client.once("error", (/** @type {Error} */ e) => {
+    client.once("error", (e) => {
       clearTimeout(t);
       reject(e);
     });

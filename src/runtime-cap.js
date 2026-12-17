@@ -73,10 +73,6 @@ export function runtimeCapMsForRun(argv = process.argv, env = process.env) {
   return Math.max(0, stageMs - DEFAULT_HARD_KILL_GRACE_MS);
 }
 
-/**
- * @param {number} ms
- * @returns {string}
- */
 function fmtDuration(ms) {
   const mins = Math.round(ms / 60000);
   return mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`;
@@ -88,7 +84,6 @@ function fmtDuration(ms) {
  * at the cap: logs, aborts the session (graceful path), and arms a hard
  * kill that releases the lock and exits 124 if the abort doesn't settle.
  * returns a stop() fn that cancels everything (call when the run ends).
- * @param {{ms?:number, log?:(info:string)=>void, session?:{abort?:()=>Promise<unknown>}|null, hardKillGraceMs?:number, releaseFn?:()=>void, exitFn?:(code:number)=>void, setTimeoutFn?:typeof setTimeout, clearTimeoutFn?:typeof clearTimeout}} [opts]
  */
 export function startRuntimeCap({
   ms = maxRuntimeMs(),

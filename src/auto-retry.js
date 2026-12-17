@@ -25,11 +25,7 @@ export function isAutoRetryFailure(event) {
   return event?.type === "auto_retry_end" && event.success === false;
 }
 
-/**
- * safe error text for display paths that used to crash on undefined
- * @param {unknown} finalError
- * @returns {string}
- */
+/** safe error text for display paths that used to crash on undefined */
 export function retryErrorText(finalError) {
   return typeof finalError === "string" && finalError.length > 0
     ? finalError

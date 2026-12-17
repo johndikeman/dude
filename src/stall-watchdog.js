@@ -31,10 +31,6 @@ export const DEFAULT_STALL_MS = 10 * 60 * 1000;
 /** how often (of silence) to log a verbose diagnostic while stalling */
 export const DEFAULT_DIAG_MS = 2 * 60 * 1000;
 
-/**
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {number}
- */
 export function maxStallRetries(env = process.env) {
   const raw = env.DUDE_MAX_STALL_RETRIES;
   if (raw == null || raw === "") return 2;
@@ -43,10 +39,6 @@ export function maxStallRetries(env = process.env) {
   return Math.floor(parsed);
 }
 
-/**
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {number}
- */
 export function stallMs(env = process.env) {
   const raw = env.DUDE_LLM_STALL_MS;
   if (raw == null || raw === "") return DEFAULT_STALL_MS;
@@ -55,10 +47,6 @@ export function stallMs(env = process.env) {
   return Math.max(0, parsed);
 }
 
-/**
- * @param {NodeJS.ProcessEnv} [env]
- * @returns {number}
- */
 export function diagMs(env = process.env) {
   const raw = env.DUDE_STALL_DIAG_MS;
   if (raw == null || raw === "") return DEFAULT_DIAG_MS;
@@ -67,10 +55,6 @@ export function diagMs(env = process.env) {
   return Math.max(1000, parsed);
 }
 
-/**
- * @param {number} ms
- * @returns {string}
- */
 function fmtMs(ms) {
   if (ms >= 60000) return `${Math.round(ms / 60000)}m`;
   return `${Math.round(ms / 1000)}s`;
@@ -98,7 +82,6 @@ function fmtMs(ms) {
  * `getDiagnostics` callback whose output is appended to every diag/fire
  * line and included in the onStall payload, so one stall incident
  * answers those questions from the persistent log alone.
- * @param {{stallMs?:number, diagMs?:number, log?:(info:string)=>void, onStall?:(diag:{idleMs:number,lastEventType:string,stallCount:number,idleSince:string,eventLoopLagAndEventCounts?:string})=>void, setIntervalFn?:typeof setInterval, clearIntervalFn?:typeof clearInterval, setTimeoutFn?:typeof setTimeout, clearTimeoutFn?:typeof clearTimeout, nowFn?:()=>number, getDiagnostics?:(()=>string)|null}} [opts]
  */
 export function createStallWatchdog({
   stallMs: stallThreshold = stallMs(),
@@ -127,7 +110,6 @@ export function createStallWatchdog({
   let lastEventType = "watchdog-started";
   let lastDiagAt = 0;
   let stallCount = 0;
-  /** @type {ReturnType<typeof setInterval>|null} */
   let timer = null;
 
   const schedule = () => {
@@ -152,7 +134,7 @@ export function createStallWatchdog({
     try {
       extras = getDiagnostics ? ` ${getDiagnostics()}` : "";
     } catch (e) {
-      extras = ` diagnostics-failed: ${e instanceof Error ? e.message : e}`;
+      extras = ` diagnostics-failed: ${e?.message || e}`;
     }
     // an in-flight tool is legitimate silence — don't diag or fire,
     // just look again after another interval
@@ -161,7 +143,6 @@ export function createStallWatchdog({
     }
     if (idle >= stallThreshold) {
       stallCount += 1;
-      /** @type {{idleMs:number, lastEventType:string, stallCount:number, idleSince:string, eventLoopLagAndEventCounts?:string}} */
       let diag = {
         idleMs: idle,
         lastEventType,
@@ -181,7 +162,7 @@ export function createStallWatchdog({
       try {
         onStall(diag);
       } catch (e) {
-        log(`llm stall watchdog: onStall handler threw: ${e instanceof Error ? (e.stack || e.message) : e}`);
+        log(`llm stall watchdog: onStall handler threw: ${e?.stack || e?.message || e}`);
       }
       log(
         `llm stall watchdog: fired after ${fmtMs(idle)} with no agent activity ` +
@@ -202,9 +183,7 @@ export function createStallWatchdog({
   }
 
   return {
-    /** record agent activity; tool events also toggle the tool-depth pause
-     * @param {string} eventType
-     */
+    /** record agent activity; tool events also toggle the tool-depth pause */
     feed(eventType) {
       if (stopped) return;
       if (eventType === "tool_execution_start") toolDepth += 1;
@@ -248,20 +227,11 @@ export function createStallWatchdog({
 export const NON_PROGRESS_EVENTS = new Set(["auto_retry_start", "auto_retry_end"]);
 
 /** true when this event type should feed the stall watchdog's idle clock */
-/**
- * @param {string} eventType
- * @returns {boolean}
- */
 export function isStallProgressEvent(eventType) {
   return !NON_PROGRESS_EVENTS.has(eventType);
 }
 
 /** nudge prompt sent after a stall-abort, telling the model to continue */
-/**
- * @param {number} attempt
- * @param {{idleMs?:number, idleSince?:string}} [diag]
- * @returns {string}
- */
 export function stallNudgePrompt(attempt, { idleMs, idleSince } = {}) {
   return (
     `your previous llm request stalled — the backend sent no data for ` +
