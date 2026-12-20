@@ -30,8 +30,8 @@ in
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.dude2-desktop;
     };
-    url = lib.mkOption { type = lib.types.str; default = "https://vps-cd94971d.taild3c4d8.ts.net"; };
-    bridgeUrl = lib.mkOption { type = lib.types.str; default = "https://vps-cd94971d.taild3c4d8.ts.net/desk"; };
+    url = lib.mkOption { type = lib.types.str; default = "https://vps.bream-hexatonic.ts.net"; };
+    bridgeUrl = lib.mkOption { type = lib.types.str; default = "https://vps.bream-hexatonic.ts.net/desk"; };
     quickKey = lib.mkOption { type = lib.types.str; default = "SUPER + D"; };
     keymap = lib.mkOption { type = lib.types.attrsOf (lib.types.listOf lib.types.str); default = {}; };
     theme = lib.mkOption { type = lib.types.str; default = "midnight"; };

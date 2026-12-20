@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 pub fn defaults() -> Value {
     json!({
         "theme": "midnight",
-        "url": "https://vps-cd94971d.taild3c4d8.ts.net",
-        "bridgeUrl": "https://vps-cd94971d.taild3c4d8.ts.net/desk",
-        "reviewerUrl": "https://vps-cd94971d.taild3c4d8.ts.net",
+        "url": "https://vps.bream-hexatonic.ts.net",
+        "bridgeUrl": "https://vps.bream-hexatonic.ts.net/desk",
+        "reviewerUrl": "https://vps.bream-hexatonic.ts.net",
         "quickKey": "SUPER+D",
         "qtPicsDir": "",
         "qtSeed": 7,

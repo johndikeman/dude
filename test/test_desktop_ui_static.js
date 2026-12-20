@@ -33,3 +33,18 @@ test("Cartograph is local with a system fallback", () => {
   assert.ok(fs.existsSync(path.join(root, "fonts/cartograph.otf")));
   assert.doesNotMatch(css, /@import\s+url\(/);
 });
+
+test("panels are centered, not shoved to the bottom-right", () => {
+  const css = read("style.css");
+  const panel = (css.match(/\.panel\s*\{[^}]*\}/s) || [""])[0];
+  assert.match(panel, /left:\s*50%/);
+  assert.match(panel, /translateX\(-50%\)/);
+  assert.doesNotMatch(panel, /translateX\(50%\)/);
+  assert.doesNotMatch(panel, /inset:\s*auto/);
+});
+
+test("quick submit surfaces bridge errors instead of failing silently", () => {
+  const app = read("app.js");
+  assert.match(app, /catch \(err\)/);
+  assert.match(app, /no bridge configured|bridge/);
+});

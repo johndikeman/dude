@@ -24,8 +24,8 @@ import the module and configure the quick key/keymap/qt pictures:
 ```nix
 programs.dude2Desktop = {
   enable = true;
-  url = "https://vps-cd94971d.taild3c4d8.ts.net";
-  bridgeUrl = "https://vps-cd94971d.taild3c4d8.ts.net/desk";
+  url = "https://vps.bream-hexatonic.ts.net";
+  bridgeUrl = "https://vps.bream-hexatonic.ts.net/desk";
   quickKey = "SUPER + D";
   qtPicsDir = ""; # empty disables the layer
 };

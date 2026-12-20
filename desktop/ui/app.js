@@ -69,15 +69,26 @@ function bindShell() {
   $("quick-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const prompt = $("quick-input").value;
+    if (!prompt.trim()) return;
     $("quick-input").value = "";
-    await submitPrompt({
-      endpoint: cfg.bridgeUrl ?? "",
-      prompt,
-      output: $("quick-output"),
-      token: cfg.token ?? null,
-      enabled: animated({ reducedMotion: reduced, appDisabled: cfg.animations === false }),
-      onRun: (runId) => { lastQuickRun = runId; },
-    });
+    const output = $("quick-output");
+    const bridge = cfg.bridgeUrl ?? "";
+    if (!bridge) {
+      output.textContent = "[error] no bridge configured (set bridgeUrl in config.json)";
+      return;
+    }
+    try {
+      await submitPrompt({
+        endpoint: bridge,
+        prompt,
+        output,
+        token: cfg.token ?? null,
+        enabled: animated({ reducedMotion: reduced, appDisabled: cfg.animations === false }),
+        onRun: (runId) => { lastQuickRun = runId; },
+      });
+    } catch (err) {
+      output.textContent += `\n[error] ${err?.message ?? err}\n(quick needs the desktop bridge — is it running at ${bridge}?)`;
+    }
   });
   $("quick-full").addEventListener("click", () => openFullUi(lastQuickRun));
 }
