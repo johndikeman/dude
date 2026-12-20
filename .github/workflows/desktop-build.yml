@@ -107,7 +107,8 @@ jobs:
             "hash": "$HASH"
           }
           JSON
-          if git diff --quiet -- desktop/prebuilt.json; then
+          git add desktop/prebuilt.json
+          if git diff --cached --quiet -- desktop/prebuilt.json; then
             echo "prebuilt.json already current"
             exit 0
           fi
@@ -116,6 +117,5 @@ jobs:
           # the paths exclusion above stops this workflow from rebuilding on
           # the json-only commit; ci.yml still runs and proposes the dotfiles
           # flake bump, which is exactly what picks up the new prebuilt hash.
-          git add desktop/prebuilt.json
           git commit -m "desktop: publish prebuilt binary $TAG"
           git push origin "HEAD:${{ github.ref_name }}"
