@@ -24,6 +24,7 @@ let
     cfg.repliesDir cfg.queueDropDir cfg.presenceDir cfg.exportDir
     (builtins.dirOf cfg.queueDb) (builtins.dirOf cfg.agentsStateFile)
     (builtins.dirOf cfg.discordSessionMap) (builtins.dirOf cfg.watchStateFile)
+    cfg.waitFunctionsDir (builtins.dirOf cfg.waitStateFile)
     (builtins.dirOf cfg.engThreadsFile)
     (builtins.dirOf cfg.lastRunFile) (builtins.dirOf cfg.logIndexDb)
     (builtins.dirOf cfg.tasksFile) (builtins.dirOf cfg.projectsFile)
@@ -40,6 +41,10 @@ let
     DUDE2_LOG_DIR=${cfg.logDir}
     DUDE2_DISCORD_SESSION_MAP=${cfg.discordSessionMap}
     DUDE2_WATCH_STATE_FILE=${cfg.watchStateFile}
+    DUDE2_WAIT_STATE_FILE=${cfg.waitStateFile}
+    DUDE2_WAIT_FUNCTIONS_DIR=${cfg.waitFunctionsDir}
+    DUDE2_WAIT_INTERVAL_MS=${toString cfg.waitIntervalMs}
+    DUDE2_WAIT_FUNCTIONS_ENABLED=${if cfg.waitFunctionsEnabled then "1" else "0"}
     DUDE2_ENG_THREADS_FILE=${cfg.engThreadsFile}
     DUDE2_LAST_RUN_FILE=${cfg.lastRunFile}
     DUDE2_REPLIES_DIR=${cfg.repliesDir}
@@ -135,6 +140,10 @@ in
     agentsStateFile = pathOption "${cfg.configDirectory}/agents-state.json" "run registry.";
     discordSessionMap = pathOption "${cfg.configDirectory}/discord-message-sessions.json" "discord session map.";
     watchStateFile = pathOption "${cfg.configDirectory}/watch-state.json" "debounced file watcher state.";
+    waitStateFile = pathOption "${cfg.configDirectory}/wait-state.json" "wait-function state cache.";
+    waitFunctionsDir = pathOption "${cfg.configDirectory}/wait-functions.d" "user-authored wait-function drop dir.";
+    waitIntervalMs = lib.mkOption { type = lib.types.int; default = 900000; description = "how often the dispatcher checks wait functions (default 15m)."; };
+    waitFunctionsEnabled = lib.mkOption { type = lib.types.bool; default = true; description = "enable the dispatcher's wait-function loop."; };
     engThreadsFile = pathOption "${cfg.configDirectory}/eng-threads.json" "engineering project -> discord thread registry.";
     lastRunFile = pathOption "${cfg.configDirectory}/last-run.json" "last run result.";
     repliesDir = pathOption "${cfg.configDirectory}/replies" "outbound discord reply drops.";
@@ -203,12 +212,11 @@ in
     };
     gitUserName = lib.mkOption { type = lib.types.str; default = "dudeagent"; };
     gitUserEmail = lib.mkOption { type = lib.types.str; default = "dude@johnf.art"; };
-    # compat: the pre-parameterized dude2 module had a wait-timer bridge that
-    # is replaced by the dispatcher's own file watcher. dotfiles home.nix
-    # still sets waitTimer.enable = false; accepted here as a no-op so the
-    # config evaluates across both module revisions (see task-dude2-refresh).
+    # compat: the pre-parameterized dude2 module had a separate wait-timer
+    # service. the dispatcher now owns the wait-function loop directly; this
+    # option stays a no-op so older dotfiles configs still evaluate.
     waitTimer = {
-      enable = lib.mkOption { type = lib.types.bool; default = false; description = "compat no-op: superseded by the dispatcher file watcher."; };
+      enable = lib.mkOption { type = lib.types.bool; default = false; description = "compat no-op: the dispatcher owns the wait-function loop."; };
       interval = lib.mkOption { type = lib.types.str; default = "*:0/15"; };
     };
   };

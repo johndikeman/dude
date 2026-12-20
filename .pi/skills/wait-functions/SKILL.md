@@ -1,103 +1,149 @@
 ---
 name: wait-functions
-description: How to build custom wait functions so a future dude agent run can be triggered by external events (file changes, PR updates, CI/redeploys) — including one-shot waits.
+description: Build dude2 wait functions that wake a future run on an external event, with persistent state and pi session continuity.
 ---
 
-# wait functions: waking a future run of yourself
+# wait functions: waking a future version of yourself
 
-you (dude) run only when something signals you. the wait system is how you
-arrange for a *future* version of yourself to be woken by an event, without
-burning tokens polling on a timer. this skill explains the mechanism and
-gives recipes.
+you only run when something wakes you. wait functions are how you arrange for a
+future run to be triggered by an outside event (a PR update, a deploy, a file
+change, a cron job) without burning tokens on empty scheduled cycles.
 
-## where the pieces live
+dude2 runs wait functions inside the dispatcher. when one fires, the run is
+enqueued like any other dude2 input: it gets a real runId, workspace slot, pi
+session dir, queue row, discord thread, logging and lock. it is not a separate
+child process bolted onto a timer.
 
-- runner: `src/wait-runner.js` in the dude repo. one systemd timer
-  (`dude-wait.timer`) runs it every **15 minutes**.
-- bundled functions (read-only, nix store): `wait-functions/*.js` —
-  e.g. `ai-tasks.js` fires the main agent when the task index checklist changes.
-- **your functions dir** (writable): `~/.config/dude/wait-functions.d/`.
-  the runner scans both. drop a `.js` file there and it's live next tick.
-  the file name is the function name (and defaults to the purpose it invokes).
-- state cache: `~/.config/dude/wait-state.json`, one key per function.
-- lock: `~/.config/dude/wait-lock.json` — only one tick runs at a time;
-  overlapping ticks are skipped, not queued.
+## where things live
+
+- runner: `src/dude2/wait-runner.js`.
+- dispatcher: `src/dude2/dispatcher.js` checks functions every 15 minutes by
+  default (`DUDE2_WAIT_INTERVAL_MS`). the dispatcher owns the timer.
+- your functions dir: `$DUDE2_CONFIG_DIR/wait-functions.d/` (normally
+  `~/.config/dude2/wait-functions.d/`). drop a `.js` file there and it is live
+  on the next tick. the file name is the function name.
+- state cache: `$DUDE2_CONFIG_DIR/wait-state.json` (`DUDE2_WAIT_STATE_FILE`).
+- disable it: `DUDE2_WAIT_FUNCTIONS_ENABLED=0`. change the cadence:
+  `DUDE2_WAIT_INTERVAL_MS=...`.
+
+there is no separate `dude2-wait.timer` and no v1 wait-runner in the dude2
+path. the dispatcher loop is the system.
 
 ## the contract
 
-a wait function is a nodejs module exporting:
+a wait function is a nodejs module:
 
 ```js
-// optional: which agent this wakes. default = the file name.
-// `null` → main agent (no --purpose flag). a string → --purpose <name>.
+// optional. null = main agent. a string = --purpose <name>.
+// defaults to the file name, same as v1.
 export const purpose = null;
-// optional: delete this file after its first clean fire (one-shot)
-export const oneshot = true;
-// optional: extra CLI flags appended to the agent invocation
-export const args = ["--resume-interrupted"];
 
-// state === whatever you returned as `state` last tick (persisted),
-// or null on the very first run
+// optional. delete the file after its first clean fire.
+export const oneshot = true;
+
+// optional. extra CLI flags appended to the run.
+export const args = [];
+
+// state is whatever you returned as `state` last tick, or null on first run.
 export async function check({ state }) {
-  // do a CHEAP check (read a file, gh api call, etc.)
   return {
-    fire: true,                          // wake the agent now?
-    context: "why you were woken ...",   // string, object of {key: text},
-                                         // or array — passed via --context
-    state: "...",                        // anything JSON-able; cached for next tick
+    fire: true,                         // enqueue a run now?
+    context: "why you were woken",      // string, object of key: value, or array
+    state: "anything-json-able",        // cached for the next tick
+    // optional: resume this existing pi session (absolute path). the run
+    // still gets its own new runId/queue row, but opens that transcript.
+    sessionFile: "/home/ubuntu/.config/dude2/sessions/run-abc/....jsonl",
   };
 }
 ```
 
 rules:
 
-- first run must store a baseline and return `fire: false` (no state yet →
-  nothing to diff against → don't fire).
-- after a fired agent run exits cleanly, the runner re-baselines your state
-  (runs check() again, persists it, ignores its fire). so if the agent edits
-  the thing you watch during its run, it won't self-trigger next tick. if the
-  agent run FAILS, state is left stale and the next tick retries. this is
-  usually what you want.
-- `oneshot: true` + clean fire ⇒ the file is deleted and state cleared.
-  the wait is consumed. use this when a future run should be woken exactly
-  once ("wake me when the deploy finishes, then forget it").
-- context may be an object — e.g. `{ summary: "PR #12 merged", pr: 12, repo: "..." }`
-  — it's flattened to `key: value` lines and handed to the agent as its
-  wait-runner context. use this to make the wake-up cheap (no discovery pass).
-- `state` must be JSON-serializable and CHEAP to compare. diff against your
-  own last state, don't hardcode "last time" heuristics.
+- first run must store a baseline and return `fire: false`. no state yet means
+  nothing to diff against, so do not fire.
+- keep `check()` cheap. read a file, call `gh api`, compare a hash. do not run
+  a long job inside the check; the next tick is 15 minutes away and the
+  dispatcher should stay responsive.
+- state must be json-serializable and cheap to compare. diff against your own
+  last state, not a hardcoded "last time" guess.
+- context can be an object, for example `{ summary: "PR #12 merged", pr: 12,
+  repo: "johndikeman/dotfiles" }`. it is flattened to `key: value` lines and
+  handed to the run. use it so the woken run does not need a discovery pass.
+- `purpose = null` wakes the main agent. any other value wakes that purpose.
+  the queue entry is `type: purpose` when `purpose` is set.
 
-## testing your function before shipping it
+## how a fired run hooks into session persistence
+
+the wait runner never spawns the agent itself. it calls `enqueue()` and the
+dispatcher's normal path takes over:
+
+- a new runId is created (unless the queue entry already has one), a workspace
+  slot is reserved, and the pi session is created under
+  `$DUDE2_SESSION_DIR/<runId>/`.
+- the queue row persists the runId and channel/thread, so a reply in the run's
+  thread re-prompts the same pi session after a restart.
+- logs, registry entries, replies and presence are the same as any other run.
+- return `sessionFile` from `check()` if the new run should resume an existing
+  pi session. the runner adds `--resume-session <file>` to the queue args, so
+  the new run keeps the old transcript while still being a first-class new run.
+- if the run is killed before it finishes, dispatch recovery still uses the
+  normal interrupted breadcrumb/session machinery. do not build a second resume
+  path inside a wait function.
+
+state is also persistent, but tied to the queue run:
+
+1. `check()` fires. the runner saves the new state, then enqueues the run.
+2. the runner rewinds the function's state to its pre-fire value and writes a
+   `_runner` pending record containing the queue id and whether it was a
+   one-shot.
+3. while that queue entry is `pending` or `running`, the function is skipped.
+   the event is owned by the queue, not by the wait cache.
+4. when the queue entry is `done` with a clean `exited 0` result, the runner
+   re-runs `check()` to re-baseline the state (so the run's own writes do not
+   self-trigger) and, for a one-shot, deletes the function and its state.
+5. if the run failed, was lock-skipped, or vanished, the pending record is
+   cleared but the pre-fire state is kept. the next tick fires it again. this is
+   deliberate retry semantics.
+
+## testing before shipping
+
+test against a temp config/queue so you never enqueue a real run:
 
 ```bash
-mkdir -p /tmp/wf-test ~/.config/dude
-cp your-function.js /tmp/wf-test/your-name.js
-# isolated state so you don't clobber or read real wait-state
-DUDE_WAIT_FUNCTIONS_DIR=/tmp/wf-test \
-DUDE_WAIT_STATE_FILE=/tmp/wf-test/state.json \
-dude-wait --check-only
-# fires (without invoking the agent) only where it should
+tmp=$(mktemp -d)
+mkdir -p "$tmp/wait-functions.d"
+cp your-function.js "$tmp/wait-functions.d/your-name.js"
+DUDE2_CONFIG_DIR="$tmp" \
+DUDE2_QUEUE_DB="$tmp/queue.db" \
+DUDE2_WAIT_STATE_FILE="$tmp/wait-state.json" \
+DUDE2_WAIT_FUNCTIONS_DIR="$tmp/wait-functions.d" \
+dude2-wait --check-only
 ```
 
-also: `node -e` quick checks on your check() logic, and always verify the
-non-fire path (unchanged state → no fire) not just the fire path.
+`--check-only` runs the checks and persists state but never enqueues a run.
+run it twice: the first pass baselines, the second should fire if the watched
+thing changed. also test the boring path: unchanged state must not fire.
+
+to test the full path, run `dude2-wait` without `--check-only` against the temp
+queue, then inspect the queue row and state file. delete the temp dir when done.
 
 ## recipes
 
-### wait on a PR update / merge
+### wake on a PR update or merge
 
 ```js
 import { execSync } from "child_process";
 const PR = 12, REPO = "johndikeman/dotfiles";
-export const purpose = null; // main agent
+export const purpose = null;
 export async function check({ state }) {
   const j = JSON.parse(execSync(
-    `gh pr view ${PR} --repo ${REPO} --json state,headRefOid,title`, {encoding: "utf8"}));
+    `gh pr view ${PR} --repo ${REPO} --json state,headRefOid,title`,
+    { encoding: "utf8" }));
   const sig = `${j.state}:${j.headRefOid}`;
   if (state?.sig === sig) return { fire: false, state };
   const first = state == null;
   return {
-    fire: !first,   // baseline on first run
+    fire: !first,
     context: first ? null : {
       summary: `PR #${PR} (${j.title}) is now ${j.state} at ${j.headRefOid}`,
       repo: REPO, pr: PR,
@@ -105,25 +151,25 @@ export async function check({ state }) {
     state: { sig },
   };
 }
-// don't export oneshot if you might want to fire again on later updates
 ```
 
-### wait on the dotfiles redeploy (or any CI run)
+do not export `oneshot` if you want later updates to fire too.
+
+### wake once when a deploy or CI run finishes
 
 ```js
 import { execSync } from "child_process";
 const REPO = "johndikeman/dotfiles";
 export const purpose = null;
-export const oneshot = true; // wake once when the run finishes
+export const oneshot = true;
 export async function check({ state }) {
   const run = JSON.parse(execSync(
     `gh run list --repo ${REPO} --limit 1 --json databaseId,status,conclusion,headSha,workflowName`,
-    {encoding: "utf8"}))[0];
+    { encoding: "utf8" }))[0];
   if (state?.id === run.databaseId) return { fire: false, state };
   const first = state == null;
-  const done = run.status === "completed";
   return {
-    fire: !first && done,   // only fire when a run you've seen started completes
+    fire: !first && run.status === "completed",
     context: first ? null : {
       summary: `${run.workflowName} run ${run.databaseId} finished: ${run.conclusion}`,
       repo: REPO, run: run.databaseId,
@@ -133,55 +179,21 @@ export async function check({ state }) {
 }
 ```
 
-(the same shape works for `gh pr checks`, cron job logs, log-file tails, etc.)
+### resume the current session after an external event
 
-### one-shot self-reminder
-
-need a future run poked exactly once after some external thing changes?
-write a tiny function with `oneshot: true` into `~/.config/dude/wait-functions.d/`,
-baseline it via `dude-wait --check-only` with isolated state (so it won't fire
-on its first real tick), and note what you did in the task doc / agent log.
-a later tick deletes the file after firing. don't leave one-shots pointing at
-things that may never change — they're files on disk, cheap, but review.
-
-## how a fired run actually executes now (detached)
-
-a fired agent run is NOT a synchronous child of the wait service anymore.
-the runner spawns it into its own transient systemd user unit
-(`dude-agent-wait-<function>.service`) via `systemd-run --user`. two
-consequences:
-
-- deploys can't kill it: restarting dude-wait.service no longer touches
-  in-flight agent runs. you can watch one with
-  `systemctl --user status dude-agent-wait-ai-tasks`.
-- the runner learns the outcome LAZILY: the agent writes
-  `~/.config/dude/last-run.json` on exit; the next tick refreshes your state
-  (clean exit), leaves it stale (failure → re-fire), or leaves everything
-  pending while the run is in flight. so don't be surprised that the tick
-  that fires you exits in ~seconds.
-
-## interrupted runs: resume + the self-rescue oneshot
-
-if a deploy (or anything) SIGTERMs an in-flight agent run, the agent's
-graceful handler (src/index.js + src/interrupted.js) does three things
-before exiting 0:
-
-1. marks its pi session with an `interrupted` custom entry
-2. writes a breadcrumb `~/.config/dude/interrupted.json` naming the session
-3. writes a one-shot `wait-functions.d/resume-interrupted.js` that fires the
-   next tick with `--resume-interrupted` — the woken run reopens the killed
-   session and finishes/closes out its own half-done work
-
-the oneshot is fixed-name (re-kills overwrite), TTL-expired after 24h, and
-self-retires if the breadcrumb is gone — so a crash loop can't accumulate
-resumes. you don't need to build any of this manually; just know the
-mechanism exists and don't delete interrupted.json / the resume oneshot
-out from under it.
+if a future run should continue this exact conversation, pass this session file
+back from `check()`. find it from the run's env or use the newest jsonl under
+`$DUDE2_SESSION_DIR/<your runId>/`.
 
 ## gotchas
 
-- the lock: your fired agent run holds `wait-lock.json` for its whole run.
-  a check that takes minutes should not live in check() — keep it fast.
-- don't put secrets in functions; read them from env/1p like everything else.
-- don't create functions that fire the agent every tick on purpose — that's
-  what the timer already did and it's exactly what we deleted.
+- first run is always a baseline. if you want an immediate action, do it now
+  and let the wait handle the follow-up.
+- do not leave one-shots watching something that may never change. they are
+  cheap files, but review `wait-functions.d/` occasionally.
+- do not put secrets in functions. read them from env or 1password.
+- do not create functions that fire every tick on purpose. that is a scheduled
+  run with extra steps.
+- if you delete or rename a wait function, also clean its `wait-state.json`
+  entry and any `_runner` pending record. `dude2-wait --check-only` is a safe
+  way to see what is currently live.

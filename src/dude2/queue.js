@@ -176,6 +176,18 @@ export function enqueue(db, input) {
   return { id: Number(res.lastInsertRowid), deduped: false };
 }
 
+/**
+ * fetch one entry by id. shape includes its status/result, so the wait
+ * runner can resolve whether its queued run finished cleanly.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @returns {import('../types.js').QueueEntry|null}
+ */
+export function getEntry(db, id) {
+  const row = db.prepare("SELECT * FROM queue WHERE id = ?").get(id);
+  return row ? shape(/** @type {Record<string, unknown>} */ (row)) : null;
+}
+
 /** next pending entry, oldest first; null when empty. does not claim.
  * @param {import('node:sqlite').DatabaseSync} db
  * @returns {import('../types.js').QueueEntry|null}
@@ -265,6 +277,7 @@ function shape(row) {
     retryCount: Number(row.retry_count ?? 0),
     status: String(row.status),
     createdAt: String(row.created_at),
+    result: str(row.result),
   };
 }
 

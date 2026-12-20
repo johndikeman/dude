@@ -87,6 +87,25 @@ test("default config dir does not collide with v1 under a clean home", () => {
   assert.equal(assertIsolation(cfg, env), true);
 });
 
+test("wait function paths and interval are env-overridable", () => {
+  const cfg = loadConfig(CLEAN_ENV);
+  assert.equal(cfg.waitStateFile, "/home/tester/.config/dude2/wait-state.json");
+  assert.equal(cfg.waitFunctionsDir, "/home/tester/.config/dude2/wait-functions.d");
+  assert.equal(cfg.waitIntervalMs, 900000);
+  assert.equal(cfg.waitFunctionsEnabled, true);
+  const over = loadConfig({
+    ...CLEAN_ENV,
+    DUDE2_WAIT_STATE_FILE: "/x/wait-state.json",
+    DUDE2_WAIT_FUNCTIONS_DIR: "/x/waits",
+    DUDE2_WAIT_INTERVAL_MS: "60000",
+    DUDE2_WAIT_FUNCTIONS_ENABLED: "0",
+  });
+  assert.equal(over.waitStateFile, "/x/wait-state.json");
+  assert.equal(over.waitFunctionsDir, "/x/waits");
+  assert.equal(over.waitIntervalMs, 60000);
+  assert.equal(over.waitFunctionsEnabled, false);
+});
+
 test("default indexes are dude2-specific, not v1's ai-tasks.md/ai-projects.md", () => {
   const cfg = loadConfig(CLEAN_ENV);
   assert.equal(cfg.tasksFile, "/home/tester/vault/dude2-tasks.md");

@@ -61,6 +61,7 @@ import { buildRunInvocation } from "./run-executor.js";
 import { sessionIdFromPath } from "./reviewer/parse.js";
 import { startPresenceCycler } from "./presence.js";
 import { pollWatchFiles } from "./file-watcher.js";
+import { runWaitFunctions } from "./wait-runner.js";
 import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
 import { reserveWorkspace, releaseWorkspace, reapWorkspaces } from "./workspaces.js";
 import { fileCutIn } from "./cut-in-extension.js";
@@ -114,12 +115,11 @@ const log = (source, message) => logLine(cfg, source, message);
  *
  * 2. LOST RESUME — the v1 agent's SIGTERM handler writes a breadcrumb
  *    (~/.config/dude2/interrupted.json) plus a wait-functions.d one-shot
- *    for --resume-interrupted. that resume mechanism is a v1 wait-runner
- *    concept; the dude2 dispatcher has no wait-function loop, so the
- *    one-shot silently never fires. here we consume the breadcrumb
- *    ourselves: enqueue a resume prompt (with the --resume-interrupted
- *    flag, so the run reopens the interrupted session) and clean up the
- *    inert v1 one-shot file.
+ *    for --resume-interrupted. dude2 now has a wait loop, but the
+ *    dispatcher still owns interrupted-run recovery (and can preserve the
+ *    thread), so we consume the breadcrumb ourselves: enqueue a resume
+ *    prompt (with the --resume-interrupted flag, so the run reopens the
+ *    interrupted session) and retire the now-redundant v1 one-shot file.
  *
  * idempotent: safe to call at every startup; also exported for tests.
 */
@@ -183,13 +183,13 @@ export function recoverInterrupted({ config, db, log }) {
     }
   }
 
-  // 3. cleanup: the v1-style resume one-shot in wait-functions.d is inert
-  // under dude2 (no wait-function loop exists); retire it if present
+  // 3. cleanup: the dispatcher already enqueued the resume, so the v1-style
+  // resume one-shot is redundant; retire it if present
   try {
     const oneshot = path.join(config.configDir, "wait-functions.d", `${RESUME_ONESHOT_NAME}.js`);
     if (fs.existsSync(oneshot)) {
       fs.unlinkSync(oneshot);
-      log("dispatcher", "interrupted-run recovery: retired inert v1 resume one-shot from wait-functions.d");
+      log("dispatcher", "interrupted-run recovery: retired redundant v1 resume one-shot from wait-functions.d");
     }
   } catch { /* best-effort */ }
 }
@@ -850,6 +850,29 @@ if (isMain) {
     timer.unref?.();
     const dropTimer = setInterval(pollDrops, cfg.pollIntervalMs);
     dropTimer.unref?.();
+    if (cfg.waitFunctionsEnabled) {
+      let waitBusy = false;
+      const waitTick = () => {
+        if (waitBusy) return;
+        waitBusy = true;
+        void runWaitFunctions({
+          cfg,
+          db,
+          log: (m) => log("wait", m),
+        }).then((results) => {
+          for (const r of results) {
+            if (r.error) log("wait", `${String(r.name)}: ERROR ${String(r.error)}`);
+            else if (r.skippedPending) log("wait", `${String(r.name)}: pending queue run; skipped`);
+            else if (r.fired) log("wait", `${String(r.name)}: fired -> queue #${String(r.queueId)}`);
+          }
+        }).catch((err) => {
+          log("wait", `tick failed: ${err instanceof Error ? err.message : String(err)}`);
+        }).finally(() => { waitBusy = false; });
+      };
+      waitTick();
+      const waitTimer = setInterval(waitTick, cfg.waitIntervalMs);
+      waitTimer.unref?.();
+    }
     if (cfg.fileWatchEnabled) {
       pollWatchFiles({ cfg, db }); // baseline existing indexes without firing
       const watchTimer = setInterval(() => {
