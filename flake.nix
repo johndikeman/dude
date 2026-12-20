@@ -176,6 +176,13 @@
 
           packages.dude2-desktop = pkgs.callPackage ./desktop/nix/package.nix { };
 
+          # variant that goes into the CI `nix bundle` (prebuilt arx). bundles
+          # its own mesa/fontconfig because nix-user-chroot hides the host /nix
+          # store from the extracted bundle, which otherwise breaks EGL/fonts.
+          packages.dude2-desktop-bundled = pkgs.callPackage ./desktop/nix/package.nix {
+            selfContainedGraphics = true;
+          };
+
           # prebuilt desktop binary: CI (desktop-build.yml) compiles + bundles
           # the app, publishes `dude2-desktop-arx` as a GitHub release asset,
           # and commits desktop/prebuilt.json here. this package downloads that

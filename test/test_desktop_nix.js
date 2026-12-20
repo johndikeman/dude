@@ -85,3 +85,25 @@ test("flake and module expose the prebuilt desktop binary", () => {
   assert.match(workflow, /gh release create/);
   assert.match(workflow, /desktop\/prebuilt\.json/);
 });
+
+test("prebuilt bundle carries its own EGL/fontconfig (nix-user-chroot hides host /nix)", () => {
+  // the arx extracts a private /nix and bind-mounts it over the host store.
+  // host paths (NixOS /etc/fonts -> /nix/store, /run/opengl-driver -> /nix/store)
+  // then dangle, so webkit aborts with `EGL_BAD_PARAMETER` and GTK cannot find
+  // fontconfig. the bundled variant must ship mesa + fontconfig and point the
+  // wrapper at those copies.
+  const flake = read("flake.nix");
+  assert.match(flake, /dude2-desktop-bundled\s*=/);
+  assert.match(flake, /selfContainedGraphics\s*=\s*true/);
+
+  const pkg = read("desktop/nix/package.nix");
+  assert.match(pkg, /selfContainedGraphics\s*\?\s*false/);
+  assert.match(pkg, /__EGL_VENDOR_LIBRARY_FILENAMES/);
+  assert.match(pkg, /LIBGL_DRIVERS_PATH/);
+  assert.match(pkg, /FONTCONFIG_FILE/);
+  assert.match(pkg, /\$\{mesa\}\/share\/glvnd\/egl_vendor\.d/);
+  assert.match(pkg, /\$\{fontconfig\.out\}\/etc\/fonts\/fonts\.conf/);
+
+  const workflow = read(".github/workflows/desktop-build.yml");
+  assert.match(workflow, /nix bundle \.#dude2-desktop-bundled/);
+});

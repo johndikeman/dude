@@ -1,6 +1,15 @@
 # dude2 desktop package: tauri 2 shell + vendored UI (GSAP, Cartograph).
 # wraps the pure rust core from desktop/src-tauri; all runtime config is the
 # generated config.json from nix/dude2-desktop.nix.
+#
+# selfContainedGraphics: build the variant that goes into the prebuilt arx.
+# `nix bundle` runs the app under nix-user-chroot, which bind-mounts the bundle's
+# own /nix over the host store. anything pointing at host store paths (the NixOS
+# /etc/fonts symlink, /run/opengl-driver) then dangles, so webkit cannot load an
+# EGL vendor ("Could not create default EGL display: EGL_BAD_PARAMETER") and GTK
+# cannot find fontconfig. this variant bundles mesa + fontconfig and points the
+# wrapper at those copies. the plain source build keeps using host GL (so it
+# still picks up nvidia/vendor drivers on a normal NixOS install).
 {
   lib,
   rustPlatform,
@@ -11,6 +20,9 @@
   libsoup_3,
   openssl,
   nodejs_24,
+  mesa,
+  fontconfig,
+  selfContainedGraphics ? false,
 }:
 rustPlatform.buildRustPackage {
   pname = "dude2-desktop";
@@ -27,7 +39,16 @@ rustPlatform.buildRustPackage {
     cp desktop/src-tauri/tauri.conf.json desktop/src-tauri/tauri.conf.json.bak
   '';
   nativeBuildInputs = [ pkg-config wrapGAppsHook4 nodejs_24 ];
-  buildInputs = [ webkitgtk_4_1 gtk3 libsoup_3 openssl ];
+  buildInputs = [ webkitgtk_4_1 gtk3 libsoup_3 openssl ]
+    ++ lib.optionals selfContainedGraphics [ mesa fontconfig ];
+  preFixup = lib.optionalString selfContainedGraphics ''
+    gappsWrapperArgs+=(
+      --set FONTCONFIG_FILE "${fontconfig.out}/etc/fonts/fonts.conf"
+      --set FONTCONFIG_PATH "${fontconfig.out}/etc/fonts"
+      --set __EGL_VENDOR_LIBRARY_FILENAMES "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json"
+      --set LIBGL_DRIVERS_PATH "${mesa}/lib/dri"
+    )
+  '';
   postInstall = ''
     mkdir -p $out/share/dude2-desktop
     cp -r desktop/ui $out/share/dude2-desktop/ui

@@ -48,7 +48,10 @@ jobs:
       - name: Bundle standalone binary
         run: |
           mkdir -p dist
-          nix bundle .#dude2-desktop -o result-bundled
+          # bundle the self-contained variant: arx's nix-user-chroot hides the
+          # host /nix store, so the bundle must carry its own mesa/fontconfig
+          # or webkit aborts with `EGL_BAD_PARAMETER` on first launch.
+          nix bundle .#dude2-desktop-bundled -o result-bundled
           install -m 0755 result-bundled dist/dude2-desktop-arx
 
       - name: Collect nix bundles if any
