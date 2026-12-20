@@ -428,9 +428,16 @@ export function createServer(/** @type {{cfg: import("../../types.js").DudeConfi
       });
     },
     close() {
+      server.closeAllConnections?.();
       return new Promise(/**
        */
-      (resolve) => server.close(() => resolve(undefined)));
+      (resolve) => {
+        const timer = setTimeout(() => resolve(undefined), 50);
+        server.close(() => {
+          clearTimeout(timer);
+          resolve(undefined);
+        });
+      });
     },
   };
 }

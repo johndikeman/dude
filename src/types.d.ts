@@ -28,6 +28,10 @@ export interface DudeConfig {
   reviewSyncMs: number;
   reviewToken: string | null;
   reviewExtraSessionDirs: string[];
+  desktopBridgePort: number;
+  desktopBridgeTokenFile: string | null;
+  desktopTitleModel: string;
+  desktopTitleModelProvider: string;
   tasksFile: string | null;
   projectsFile: string | null;
   model: string;

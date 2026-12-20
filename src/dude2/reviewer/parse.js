@@ -444,3 +444,32 @@ export function sessionIdFromPath(filePath) {
   const idx = noExt.lastIndexOf("_");
   return idx >= 0 ? noExt.slice(idx + 1) : noExt;
 }
+
+/**
+ * first meaningful user prompt in parsed order. skips empty text and
+ * obvious wrapper-only messages (e.g. a lone system-prompt echo) so a
+ * generated/fallback title names the actual request.
+ * @param {ReturnType<typeof parseSession>} parsed
+ * @param {number} [limit]
+ * @returns {string|null}
+ */
+export function firstUserPrompt(parsed, limit = 80) {
+  for (const item of parsed?.items ?? []) {
+    if (item?.kind !== "user") continue;
+    const text = String(item.text ?? "").replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    return text.length > limit ? `${text.slice(0, Math.max(1, limit - 1))}…` : text;
+  }
+  return null;
+}
+
+/**
+ * deterministic title fallback: first meaningful user prompt, then the run id
+ * (or session id). used when the cheap title model is unavailable or fails.
+ * @param {ReturnType<typeof parseSession>} parsed
+ * @param {{runId?: string|null}} [ids]
+ * @returns {string}
+ */
+export function fallbackTitle(parsed, { runId = null } = {}) {
+  return firstUserPrompt(parsed) ?? runId ?? parsed?.sessionId ?? "untitled session";
+}

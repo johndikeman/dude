@@ -9,12 +9,13 @@
 import fs from "fs";
 import path from "path";
 import { DatabaseSync } from "node:sqlite";
-import { parseSession, sessionSummary } from "./parse.js";
+import { parseSession, sessionSummary, fallbackTitle } from "./parse.js";
 import { progressPercent, filterByHash } from "./shared.js";
+import { generateTitle } from "./title.js";
 
 // bump when parseSession/cost semantics change so cached rows are re-parsed
 // even when the session file itself is unchanged.
-export const PARSER_VERSION = 3;
+export const PARSER_VERSION = 4;
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -45,7 +46,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   progress_updated_at TEXT,
   rating INTEGER,
   notes TEXT,
-  reviewed_at TEXT
+  reviewed_at TEXT,
+  title TEXT,
+  title_generated INTEGER NOT NULL DEFAULT 0,
+  last_used_at TEXT
 );
 CREATE TABLE IF NOT EXISTS items (
   session_id TEXT NOT NULL,
@@ -97,6 +101,9 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = /**
   ensureColumn(db, "sessions", "progress_item_id", "progress_item_id TEXT");
   ensureColumn(db, "sessions", "progress_max_index", "progress_max_index INTEGER");
   ensureColumn(db, "sessions", "progress_updated_at", "progress_updated_at TEXT");
+  ensureColumn(db, "sessions", "title", "title TEXT");
+  ensureColumn(db, "sessions", "title_generated", "title_generated INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "sessions", "last_used_at", "last_used_at TEXT");
   // one-time backfill for dbs created before item_count existed
   db.exec(
     `UPDATE sessions SET item_count = (
@@ -180,7 +187,7 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
   const files = scanFiles(cfg, fsMod);
   const parents = parentRuns(cfg, openDb);
   const existing = new Map(
-    db.prepare("SELECT session_id, path, mtime, size, parser_version FROM sessions").all().map(/**
+    db.prepare("SELECT session_id, path, mtime, size, parser_version, title, title_generated, last_used_at FROM sessions").all().map(/**
      */
     (r) => [r.path, r]),
   );
@@ -226,12 +233,19 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       db.prepare("DELETE FROM item_annotations WHERE session_id = ?").run(prev.session_id);
     }
 
+    // ordering is stable across annotation/progress writes: lastUsedAt is
+    // the session's endedAt, else the file mtime (never the review db).
+    const lastUsedAt = summary.endedAt || new Date(file.mtime).toISOString();
+    // keep a title once we have one (generated or fallback) across re-syncs
+    const title = prev?.title || fallbackTitle(result, { runId: file.runId });
+    const titleGenerated = Number(prev?.title_generated ?? 0);
+
     db.prepare(
       `INSERT INTO sessions (
         session_id, run_id, parent_session_id, parent_run_id, path, source, mtime, size,
         started_at, ended_at, cached_at, parser_version, dude_version, models_json, cost_usd, input_tokens, output_tokens,
-        turns, tool_calls, errors, item_count
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        turns, tool_calls, errors, item_count, title, title_generated, last_used_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET
         run_id=excluded.run_id, parent_session_id=excluded.parent_session_id,
         parent_run_id=excluded.parent_run_id, path=excluded.path, source=excluded.source,
@@ -241,7 +255,10 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
         cost_usd=excluded.cost_usd, input_tokens=excluded.input_tokens,
         output_tokens=excluded.output_tokens, turns=excluded.turns,
         tool_calls=excluded.tool_calls, errors=excluded.errors,
-        item_count=excluded.item_count`,
+        item_count=excluded.item_count,
+        title=COALESCE(sessions.title, excluded.title),
+        title_generated=MAX(sessions.title_generated, excluded.title_generated),
+        last_used_at=excluded.last_used_at`,
     ).run(
       result.sessionId,
       file.runId,
@@ -264,6 +281,9 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       summary.toolCalls,
       summary.errors,
       result.items.length,
+      title,
+      titleGenerated,
+      lastUsedAt,
     );
     db.prepare("DELETE FROM items WHERE session_id = ?").run(result.sessionId);
     const insert = db.prepare(
@@ -428,6 +448,8 @@ function shapeSession(row) {
     notes: row.notes,
     reviewedAt: row.reviewed_at,
     reviewed: Boolean(row.reviewed_at || row.rating != null),
+    title: row.title ?? null,
+    lastUsedAt: row.last_used_at ?? row.ended_at ?? null,
   };
 }
 
@@ -608,6 +630,36 @@ const walk = /**
 
 /**
  */
+/**
+ * fill titles for sessions synced before a title model was configured.
+ * one call per session; failures cache the deterministic fallback and set
+ * `title_generated` so we never retry in a loop. tests inject `callModel`.
+ *
+ * @param {DatabaseSync} db
+ * @param {{ model?: string|null, callModel?: import("./title.js").TitleCall|null, limit?: number }} [opts]
+ */
+export async function generateMissingTitles(db, { model = null, callModel = null, limit = 20 } = {}) {
+  if (!callModel || !model) return { generated: 0 };
+  const rows = db
+    .prepare("SELECT session_id, run_id FROM sessions WHERE title_generated = 0 ORDER BY COALESCE(last_used_at, cached_at) DESC LIMIT ?")
+    .all(limit);
+  for (const row of rows) {
+    const items = db
+      .prepare("SELECT preview_json FROM items WHERE session_id = ? AND kind = 'user' ORDER BY idx")
+      .all(row.session_id)
+      .map((/** @type {any} */ r) => JSON.parse(String(r.preview_json)));
+    const runId = row.run_id == null ? null : String(row.run_id);
+    const title = await generateTitle({
+      parsed: /** @type {any} */ ({ sessionId: String(row.session_id), items, runId }),
+      runId,
+      model,
+      callModel,
+    });
+    db.prepare("UPDATE sessions SET title = ?, title_generated = 1 WHERE session_id = ?").run(title, row.session_id);
+  }
+  return { generated: rows.length };
+}
+
 function validateRating(rating) {
   if (rating == null) return null;
   const n = Number(rating);

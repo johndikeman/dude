@@ -1,0 +1,121 @@
+name: Build desktop binary
+
+# john hates building rust locally. this builds the tauri desktop app on a
+# github runner, publishes it as a self-contained release asset, and records
+# the asset hash in desktop/prebuilt.json so `nix build .#dude2-desktop-bin`
+# (and programs.dude2Desktop.usePrebuilt) can download it instead of running
+# cargo. see desktop/DEPLOYMENT.md.
+on:
+  push:
+    branches: [ dude2, feat/dude2-desktop ]
+    paths:
+      - "desktop/**"
+      - "nix/dude2-desktop.nix"
+      - "flake.nix"
+      - ".github/workflows/desktop-build.yml"
+      # the bot commit below only bumps this file; without the exclusion it
+      # would retrigger a full build on every run (a harmless but noisy loop).
+      - "!desktop/prebuilt.json"
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build dude2-desktop
+        run: nix build .#dude2-desktop -o result
+
+      # the nix result is a wrapper that execs an absolute /nix/store path, so
+      # copying it alone produces a broken 16KB file. `nix bundle` (arx) packs
+      # the whole closure into one self-extracting executable that runs outside
+      # the nix store.
+      - name: Bundle standalone binary
+        run: |
+          mkdir -p dist
+          nix bundle .#dude2-desktop -o result-bundled
+          install -m 0755 result-bundled dist/dude2-desktop-arx
+
+      - name: Collect nix bundles if any
+        run: |
+          find result -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' \) -exec cp -v {} dist/ \; || true
+          cat > dist/README.txt <<'TXT'
+          dude2-desktop-arx is a self-contained executable (nix bundle/arx).
+          chmod +x it and run ./dude2-desktop-arx --quick  (or without --quick).
+
+          it extracts its runtime closure on first run, so first launch is slower.
+
+          nix users: don't download this by hand. `nix build .#dude2-desktop-bin`
+          or `programs.dude2Desktop.usePrebuilt = true` pulls it automatically.
+          TXT
+
+      - name: Publish release asset
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          HASH="$(nix hash file --type sha256 --sri dist/dude2-desktop-arx)"
+          HEX="$(sha256sum dist/dude2-desktop-arx | cut -d' ' -f1)"
+          TAG="desktop-${HEX:0:12}"
+          echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # tag by content hash: identical rebuilds reuse the release, and the
+          # URL can never point at a different binary than prebuilt.json says.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/dude2-desktop-arx --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/dude2-desktop-arx \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "dude2 desktop $TAG" \
+              --notes "prebuilt tauri binary for ${{ github.sha }} (nix build .#dude2-desktop-bin)"
+          fi
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dude2-desktop-${{ github.sha }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Record prebuilt hash
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          HASH: ${{ steps.release.outputs.hash }}
+        run: |
+          set -euo pipefail
+          cat > desktop/prebuilt.json <<JSON
+          {
+            "rev": "${{ github.sha }}",
+            "tag": "$TAG",
+            "hash": "$HASH"
+          }
+          JSON
+          git add desktop/prebuilt.json
+          if git diff --cached --quiet -- desktop/prebuilt.json; then
+            echo "prebuilt.json already current"
+            exit 0
+          fi
+          git config user.email "dude@johnf.art"
+          git config user.name "dude"
+          # the paths exclusion above stops this workflow from rebuilding on
+          # the json-only commit; ci.yml still runs and proposes the dotfiles
+          # flake bump, which is exactly what picks up the new prebuilt hash.
+          git commit -m "desktop: publish prebuilt binary $TAG"
+          git push origin "HEAD:${{ github.ref_name }}"

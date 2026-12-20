@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+const read = (p) => fs.readFileSync(p, "utf8");
+
+test("flake exposes desktop packages and module", () => {
+  const flake = read("flake.nix");
+  for (const name of ["cartograph-font", "dude2-desktop-ui", "dude2-desktop", "dude2-android"]) {
+    assert.match(flake, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  }
+  assert.match(flake, /homeManagerModules/);
+  assert.match(flake, /dude2-desktop\s*=/);
+});
+
+test("desktop module declares the nix contract and generated config", () => {
+  const nix = read("nix/dude2-desktop.nix");
+  for (const opt of ["enable", "package", "url", "bridgeUrl", "quickKey", "keymap", "theme", "qtPicsDir", "font", "autostart", "android"]) {
+    assert.match(nix, new RegExp(`\\b${opt}\\b`), `missing option ${opt}`);
+  }
+  assert.match(nix, /config\.json/);
+  assert.match(nix, /dude2\.lua/);
+  assert.match(nix, /\.desktop/);
+});
+
+test("bridge service/options are declared in the agent module", () => {
+  const nix = read("nix/dude-agent.nix");
+  for (const opt of ["desktopBridge", "enable", "port", "tokenFile", "titleModel"]) {
+    assert.match(nix, new RegExp(opt));
+  }
+  assert.match(nix, /dude2-desktop-bridge/);
+  assert.match(nix, /DUDE2_DESKTOP_BRIDGE_PORT/);
+});
+
+test("android project/lock and install docs are committed", () => {
+  assert.ok(fs.existsSync("desktop/src-tauri/gen/android"));
+  assert.ok(fs.existsSync("desktop/gradle2nix.lock"));
+  const readme = read("desktop/README.md");
+  assert.match(readme, /adb install/);
+  assert.match(readme, /unsigned apk/i);
+  assert.match(readme, /sideload/i);
+});
+
+test("prebuilt desktop manifest matches its release tag (when present)", () => {
+  // desktop/prebuilt.json is written by CI after the first successful build;
+  // before that the source build is the only path, so skip instead of failing.
+  if (!fs.existsSync("desktop/prebuilt.json")) return;
+  const manifest = JSON.parse(read("desktop/prebuilt.json"));
+  assert.match(manifest.rev, /^[0-9a-f]{40}$/, "rev must be a full commit sha");
+  assert.match(manifest.hash, /^sha256-[A-Za-z0-9+/=]+$/, "hash must be an sri sha256");
+  const hex = Buffer.from(manifest.hash.slice("sha256-".length), "base64").toString("hex");
+  assert.equal(hex.length, 64, "sri hash must decode to 32 bytes");
+  // the release tag is the first 12 hex chars of the asset content hash, so
+  // json and asset can never drift apart.
+  assert.equal(manifest.tag, `desktop-${hex.slice(0, 12)}`);
+});
+
+test("flake and module expose the prebuilt desktop binary", () => {
+  const flake = read("flake.nix");
+  assert.match(flake, /dude2-desktop-bin/);
+  assert.match(flake, /desktop\/nix\/prebuilt\.nix/);
+  assert.match(flake, /desktop\/prebuilt\.json/);
+  const nix = read("nix/dude2-desktop.nix");
+  assert.match(nix, /usePrebuilt/);
+  assert.match(nix, /dude2-desktop-bin/);
+  const workflow = read(".github/workflows/desktop-build.yml");
+  assert.match(workflow, /gh release create/);
+  assert.match(workflow, /desktop\/prebuilt\.json/);
+});

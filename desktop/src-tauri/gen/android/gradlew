@@ -1,0 +1,3 @@
+#!/bin/sh
+# nix supplies gradle; no downloaded wrapper is committed.
+exec gradle "$@"

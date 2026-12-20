@@ -40,6 +40,7 @@ export const PATH_SPECS = {
   presenceDir: { envVar: "DUDE2_PRESENCE_DIR" },
   logIndexDb: { envVar: "DUDE2_LOG_INDEX_DB" },
   reviewDb: { envVar: "DUDE2_REVIEW_DB" },
+  desktopBridgeTokenFile: { envVar: "DUDE2_DESKTOP_BRIDGE_TOKEN_FILE" },
   tasksFile: { envVar: "DUDE2_TASKS_FILE" },
   projectsFile: { envVar: "DUDE2_PROJECTS_FILE" },
 };
@@ -103,6 +104,15 @@ export function loadConfig(env = process.env) {
     // session used to stay invisible until a service restart).
     reviewSyncMs: positiveInt(env.DUDE2_REVIEW_SYNC_MS, 30_000),
     reviewToken: env.DUDE2_REVIEW_TOKEN || null,
+    // desktop/android query bridge (src/dude2/desktop). loopback only; the
+    // tailnet+Caddy gateway is the transport. token file is shared with the
+    // reviewer token source when set (server-side only).
+    desktopBridgePort: nonNegativeInt(env.DUDE2_DESKTOP_BRIDGE_PORT, 4725),
+    desktopBridgeTokenFile: env.DUDE2_DESKTOP_BRIDGE_TOKEN_FILE || null,
+    // mega-cheap model used once per new session to generate a short title;
+    // falls back to the first user prompt then the run id when unavailable.
+    desktopTitleModel: env.DUDE2_DESKTOP_TITLE_MODEL || "openrouter/free",
+    desktopTitleModelProvider: env.DUDE2_DESKTOP_TITLE_MODEL_PROVIDER || "openrouter",
     // v1 import is ON by default (john 2026-11-30: "on by default but clearly
     // labeled as v1"), read-only. set DUDE2_REVIEW_EXTRA_SESSION_DIRS to a
     // colon list to override; an empty value disables v1 import entirely.

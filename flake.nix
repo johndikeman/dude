@@ -22,6 +22,7 @@
           pkgs = import nixpkgs {
             inherit system;
             config.allowUnfree = true;
+            config.android_sdk.accept_license = true;
           };
           browserEnv = [
             "FONTCONFIG_FILE=${self.packages.${pkgs.stdenv.hostPlatform.system}.browser-env}/fonts.conf"
@@ -155,6 +156,42 @@
           # lives on the dude2 branch until merge (dotfiles imports
           # github:johndikeman/dude/dude2 directly — no ?dir= subflake).
           packages.dude2 = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+          # desktop/android client assets + package (src/dude2/desktop bridge
+          # deploys through nix/dude-agent.nix below).
+          packages.cartograph-font = pkgs.stdenv.mkDerivation {
+            pname = "cartograph-font";
+            version = "0.1.0";
+            src = ./desktop/ui/fonts;
+            installPhase = ''
+              mkdir -p $out/share/fonts
+              cp -r . $out/share/fonts/cartograph
+            '';
+          };
+
+          packages.dude2-desktop-ui = pkgs.runCommand "dude2-desktop-ui" { } ''
+            mkdir -p $out
+            cp -r ${./desktop/ui} $out/ui
+            cp ${self.packages.${pkgs.stdenv.hostPlatform.system}.cartograph-font}/share/fonts/cartograph/cartograph.otf $out/ui/fonts/cartograph.otf
+          '';
+
+          packages.dude2-desktop = pkgs.callPackage ./desktop/nix/package.nix { };
+
+          # prebuilt desktop binary: CI (desktop-build.yml) compiles + bundles
+          # the app, publishes `dude2-desktop-arx` as a GitHub release asset,
+          # and commits desktop/prebuilt.json here. this package downloads that
+          # asset, so `home-manager switch` with programs.dude2Desktop.usePrebuilt
+          # never runs cargo. no local rust build.
+          packages.dude2-desktop-bin = pkgs.callPackage ./desktop/nix/prebuilt.nix {
+            prebuilt =
+              if builtins.pathExists ./desktop/prebuilt.json then
+                builtins.fromJSON (builtins.readFile ./desktop/prebuilt.json)
+              else
+                null;
+          };
+
+          packages.dude2-android = pkgs.callPackage ./desktop/nix/android.nix {
+            inherit (pkgs) androidenv jdk17 nodejs_24 rustPlatform;
+          };
 
           # the mocked e2e UAT harness (us5): `nix run .#e2e` runs the full
           # node test suite incl. the elite mocked end-to-end tests against
@@ -204,6 +241,7 @@
       homeManagerModules = rec {
         dude-agent = import ./nix/dude-agent.nix { inherit self; name = "dude"; };
         dude2-agent = import ./nix/dude-agent.nix { inherit self; name = "dude2"; };
+        dude2-desktop = import ./nix/dude2-desktop.nix { inherit self; };
         default = dude2-agent;
       };
     };
