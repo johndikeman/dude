@@ -188,8 +188,9 @@ export function runIdFromSessionFile(cfg, sessionFile) {
   const root = path.resolve(cfg.sessionDir);
   const rel = path.relative(root, path.resolve(sessionFile));
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
-  const [dir] = rel.split(path.sep);
-  return normalizeRunId(dir);
+  const parts = rel.split(path.sep);
+  if (parts.length < 2) return null;
+  return normalizeRunId(parts[0]);
 }
 
 /**
