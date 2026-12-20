@@ -42,20 +42,26 @@ require("dude2")
 john doesn't build rust locally. `.github/workflows/desktop-build.yml` runs
 `nix build .#dude2-desktop` on `ubuntu-latest` for pushes touching `desktop/**`,
 `nix/dude2-desktop.nix`, `flake.nix`, or the workflow itself (also
-`workflow_dispatch`). it uploads `.deb` / `.AppImage` / `.rpm` if the package
-produces them plus the raw `dude2-desktop` binary as an Actions artifact.
+`workflow_dispatch`). it then runs `nix bundle` (arx) and uploads
+`dude2-desktop-arx`, a single self-contained executable that runs outside the
+nix store, plus any `.deb` / `.AppImage` / `.rpm` the package produces.
+
+the plain `result/bin/dude2-desktop` is a 16KB wrapper that execs an absolute
+`/nix/store/...` path, so it is *not* uploaded by itself; always use the
+`dude2-desktop-arx` artifact or install via nix.
 
 download:
 
 1. open PR #169 (or the `dude2` branch) -> **Checks** -> *Build desktop binary*,
-   or go to **Actions** -> *Build desktop binary* -> newest run.
+   or go to **Actions** -> *Build desktop binary* -> newest successful run.
 2. scroll to **Artifacts**, download `dude2-desktop-<sha>.zip`.
-3. unzip and either:
+3. unzip, then:
 
 ```bash
-sudo dpkg -i dude2-desktop_*.deb      # if a .deb is present
-./dude2-desktop                        # raw binary fallback
+chmod +x dude2-desktop-arx
+./dude2-desktop-arx --quick     # or without --quick for the full carousel
 ```
 
-artifacts are retained for 30 days. no signing, no release upload yet; attach
-to a release manually if you want a stable download link.
+first launch extracts the runtime closure, so it is slower; later launches are
+normal. artifacts are retained for 30 days. no signing, no release upload yet;
+attach `dude2-desktop-arx` to a release manually if you want a stable link.

@@ -1,7 +1,8 @@
 name: Build desktop binary
 
 # john hates building rust locally. this builds the tauri desktop app on a
-# github runner and uploads the deb + appimage so he can just download them.
+# github runner and uploads a self-contained binary (plus bundles if present)
+# so he can just download and run it.
 on:
   push:
     branches: [ dude2, feat/dude2-desktop ]
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -32,17 +33,30 @@ jobs:
       - name: Build dude2-desktop
         run: nix build .#dude2-desktop -o result
 
-      - name: Collect bundle artifacts
+      # the nix result is a wrapper that execs an absolute /nix/store path, so
+      # copying it alone produces a broken 16KB file. `nix bundle` (arx) packs
+      # the whole closure into one self-extracting executable that runs outside
+      # the nix store.
+      - name: Bundle standalone binary
         run: |
           mkdir -p dist
+          nix bundle .#dude2-desktop -o result-bundled
+          install -m 0755 result-bundled dist/dude2-desktop-arx
+
+      - name: Collect nix bundles if any
+        run: |
           find result -type f \( -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' \) -exec cp -v {} dist/ \; || true
-          # always ship the raw binary as a fallback
-          cp -v result/bin/dude2-desktop dist/dude2-desktop || true
+          cat > dist/README.txt <<'TXT'
+          dude2-desktop-arx is a self-contained executable (nix bundle/arx).
+          chmod +x it and run ./dude2-desktop-arx --quick  (or without --quick).
+
+          it extracts its runtime closure on first run, so first launch is slower.
+          TXT
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
           name: dude2-desktop-${{ github.sha }}
           path: dist/*
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
