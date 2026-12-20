@@ -9,6 +9,7 @@
     "dude-dispatch": "src/dude2/dispatcher.js",
     "dude-run": "src/dude2/run.js",
     "dude2-dispatch": "src/dude2/dispatcher.js",
+    "dude2-wait": "src/dude2/wait-runner.js",
     "dude2-run": "src/dude2/run.js",
     "dude2-reviewer": "src/dude2/reviewer/cli.js"
   },

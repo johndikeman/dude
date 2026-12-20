@@ -7,9 +7,10 @@ indexes tiny and put history in task/project docs.
 
 dude is one dispatcher-centric, multi-agent service. the former dude/dude2
 parallel deployment is gone: `services.dude-agent` runs `dude-dispatch`, and
-there is no legacy discord watcher or 15-minute wait timer. the per-run wrapper
-still reuses `src/index.js` for pi sessions and its proven hardening (loop
-breaker, empty-response retry, stall watchdog, crash guard, runtime cap).
+there is no legacy discord watcher or separate wait service. wait functions are
+checked by the dispatcher itself on a 15-minute loop. the per-run wrapper still
+reuses `src/index.js` for pi sessions and its proven hardening (loop breaker,
+empty-response retry, stall watchdog, crash guard, runtime cap).
 
 repos:
 - `johndikeman/dude` — agent, dispatcher, skills, home-manager module
@@ -38,13 +39,29 @@ repos:
 
 `src/dude2/file-watcher.js` polls every 5s but only enqueues after the checklist
 hash has stayed unchanged for 7 minutes. first sight establishes a baseline;
-another edit restarts the quiet period. no 15-minute wait-runner remains.
+another edit restarts the quiet period. no separate wait-runner service remains.
 
 - `dude2-tasks.md` → normal dude2 task run
 - `ai-projects-dude2.md` → `eng-orchestrator` supervisor
 
 both indexes are deliberately separate from v1's `ai-tasks.md` and
 `ai-projects.md`, so the two runtimes never process the same checklist.
+
+## wait functions
+
+`src/dude2/wait-runner.js` checks user-authored modules in
+`$DUDE2_CONFIG_DIR/wait-functions.d/` every 15 minutes (`DUDE2_WAIT_INTERVAL_MS`).
+a fired function calls `enqueue()` — it never spawns an agent directly — so the
+run gets a workspace, pi session, queue row, thread and logs. a wait function
+that belongs to a run (returns/exports `runId`, or returns a `sessionFile` under
+that run's session dir) makes the fired run reuse that id; otherwise it gets a
+fresh runId. the queue row is the source of truth for completion: a clean
+`exited 0` re-baselines the function state (and consumes a one-shot), while
+failure keeps the pre-fire state so the event retries. returning `sessionFile`
+from `check()` adds `--resume-session` so the new run continues an existing pi
+session. state and
+drop dir are in `PATH_SPECS` (`DUDE2_WAIT_STATE_FILE`, `DUDE2_WAIT_FUNCTIONS_DIR`).
+the `wait-functions` skill is in the always-on skill list.
 
 ## engineering pipeline
 
@@ -102,11 +119,11 @@ and declared in `nix/dude-agent.nix`. when adding a path, change all three and
 extend `test/dude2-config.js`. do not hide a path in a tool or skill.
 
 the module explicitly declares queue/registry/log/session roots, the reviewer
-db/port/token/extra roots, watcher state,
-last-run result, discord map, reply/queue/presence drops, export dir, obsidian
-vault, task index, and dude2-only project index. it also owns scheduled purpose
-timers and continuous obsidian sync. legacy wait-state sync extensions are not
-installed by the primary module.
+db/port/token/extra roots, watcher state, wait state/functions dir, last-run
+result, discord map, reply/queue/presence drops, export dir, obsidian vault,
+task index, and dude2-only project index. it also owns scheduled purpose timers
+and continuous obsidian sync. legacy wait-state sync extensions are not installed
+by the primary module.
 
 ## development + deployment
 

@@ -176,6 +176,18 @@ export function enqueue(db, input) {
   return { id: Number(res.lastInsertRowid), deduped: false };
 }
 
+/**
+ * fetch one entry by id. shape includes its status/result, so the wait
+ * runner can resolve whether its queued run finished cleanly.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {number} id
+ * @returns {import('../types.js').QueueEntry|null}
+ */
+export function getEntry(db, id) {
+  const row = db.prepare("SELECT * FROM queue WHERE id = ?").get(id);
+  return row ? shape(/** @type {Record<string, unknown>} */ (row)) : null;
+}
+
 /** next pending entry, oldest first; null when empty. does not claim.
  * @param {import('node:sqlite').DatabaseSync} db
  * @returns {import('../types.js').QueueEntry|null}
@@ -265,6 +277,7 @@ function shape(row) {
     retryCount: Number(row.retry_count ?? 0),
     status: String(row.status),
     createdAt: String(row.created_at),
+    result: str(row.result),
   };
 }
 
@@ -319,10 +332,10 @@ export function findResumeForSession(db, sessionFile) {
  * keeps the queue id (and its channel/thread) but refreshes the prompt/args
  * for the newest interruption.  * db
 */
-export function refreshResumeEntry(db, id, { context, args, channelId = null }) {
+export function refreshResumeEntry(db, id, { context, args, channelId = null, runId = null }) {
   db.prepare(
-    "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = NULL, retry_count = 0 WHERE id = ?",
-  ).run(context ?? null, JSON.stringify(args ?? []), channelId, id);
+    "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = COALESCE(?, run_id), retry_count = 0 WHERE id = ?",
+  ).run(context ?? null, JSON.stringify(args ?? []), channelId, runId, id);
 }
 
 /** persist the spawned runId onto its queue row (survives restarts).  * db

@@ -87,7 +87,7 @@ test("recoverInterrupted: reconciles stale runs, enqueues resume, clears breadcr
   // a stale registry entry (the incident shape: dead run, no pid)
   registerRun(config.agentsStateFile, { runId: "run-dead-old", pid: null });
   // breadcrumb + inert v1 one-shot
-  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/x.jsonl", configDir: dir });
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/x.jsonl", runId: "run-interrupted01", configDir: dir });
   const wfDir = path.join(dir, "wait-functions.d");
   fs.mkdirSync(wfDir, { recursive: true });
   const oneshot = path.join(wfDir, `${RESUME_ONESHOT_NAME}.js`);
@@ -113,6 +113,7 @@ test("recoverInterrupted: reconciles stale runs, enqueues resume, clears breadcr
     "/tmp/sess/x.jsonl",
   );
   assert.ok(next.args.includes("--resume-ts"));
+  assert.equal(next.runId, "run-interrupted01", "resume shares the interrupted run's id");
   assert.match(next.context, /interrupted/i);
   assert.equal(fs.existsSync(path.join(dir, "interrupted.json")), false);
 

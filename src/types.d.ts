@@ -13,6 +13,10 @@ export interface DudeConfig {
   logDir: string;
   discordSessionMap: string;
   watchStateFile: string;
+  waitStateFile: string;
+  waitFunctionsDir: string;
+  waitIntervalMs: number;
+  waitFunctionsEnabled: boolean;
   engThreadsFile: string;
   lastRunFile: string;
   repliesDir: string;
@@ -94,6 +98,7 @@ export interface QueueEntry {
   args?: string[] | null;
   status: string;
   createdAt: string;
+  result?: string | null;
   [key: string]: unknown;
 }
 

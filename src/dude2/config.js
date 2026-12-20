@@ -31,6 +31,8 @@ export const PATH_SPECS = {
   logDir: { envVar: "DUDE2_LOG_DIR" },
   discordSessionMap: { envVar: "DUDE2_DISCORD_SESSION_MAP" },
   watchStateFile: { envVar: "DUDE2_WATCH_STATE_FILE" },
+  waitStateFile: { envVar: "DUDE2_WAIT_STATE_FILE" },
+  waitFunctionsDir: { envVar: "DUDE2_WAIT_FUNCTIONS_DIR" },
   engThreadsFile: { envVar: "DUDE2_ENG_THREADS_FILE" },
   lastRunFile: { envVar: "DUDE2_LAST_RUN_FILE" },
   repliesDir: { envVar: "DUDE2_REPLIES_DIR" },
@@ -78,6 +80,13 @@ export function loadConfig(env = process.env) {
     logDir: env.DUDE2_LOG_DIR || under("logs"),
     discordSessionMap: env.DUDE2_DISCORD_SESSION_MAP || under("discord-message-sessions.json"),
     watchStateFile: env.DUDE2_WATCH_STATE_FILE || under("watch-state.json"),
+    // event-driven future runs: user-authored wait functions are checked on
+    // an interval by the dispatcher and enqueue normal runs (same runId,
+    // workspace, pi session, thread and logging as any other queue input).
+    waitStateFile: env.DUDE2_WAIT_STATE_FILE || under("wait-state.json"),
+    waitFunctionsDir: env.DUDE2_WAIT_FUNCTIONS_DIR || under("wait-functions.d"),
+    waitIntervalMs: positiveInt(env.DUDE2_WAIT_INTERVAL_MS, 15 * 60 * 1000),
+    waitFunctionsEnabled: env.DUDE2_WAIT_FUNCTIONS_ENABLED !== "0",
     // engineering pipeline -> discord thread registry (one thread per project)
     engThreadsFile: env.DUDE2_ENG_THREADS_FILE || under("eng-threads.json"),
     lastRunFile: env.DUDE2_LAST_RUN_FILE || under("last-run.json"),
@@ -205,8 +214,8 @@ export function assertIsolation(cfg, env = process.env) {
   (p) => p != null)));
   const mine = [
     cfg.configDir, cfg.workspace, cfg.workspacesDir, cfg.sessionDir, cfg.queueDb, cfg.agentsStateFile,
-    cfg.watchStateFile, cfg.lastRunFile, cfg.repliesDir, cfg.queueDropDir,
-    cfg.presenceDir, cfg.logIndexDb, cfg.reviewDb,
+    cfg.watchStateFile, cfg.waitStateFile, cfg.waitFunctionsDir, cfg.lastRunFile,
+    cfg.repliesDir, cfg.queueDropDir, cfg.presenceDir, cfg.logIndexDb, cfg.reviewDb,
   ].filter((p) => p != null);
   for (const p of mine) {
     for (const v of v1Paths) {

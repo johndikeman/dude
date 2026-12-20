@@ -168,8 +168,8 @@
             ''}";
           };
 
-          # Home Manager module for the dude2 dispatcher spine + wait timer
-          # bridge. Mirrors services.dude-agent but prefixes every unit name
+          # Home Manager module for the dude2 dispatcher spine. Mirrors
+          # services.dude-agent but prefixes every unit name
           # with dude2- and points all state paths at the dude2 config dir
           # (zero shared mutable state with v1; see src/dude2/config.js —
           # every path is env-configurable and this module is the source of

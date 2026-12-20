@@ -19,6 +19,7 @@ export const DEFAULT_SKILL_NAMES = [
   "browser-automation", // scripted browser control (forms, clicks)
   "github-cli", // gh usage reference
   "google-workspace", // docs/sheets/gmail access
+  "wait-functions", // build your own event-driven future runs
 ];
 
 /**

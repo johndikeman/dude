@@ -132,11 +132,12 @@ export function clearBreadcrumb(configDir) {
  *   ts?: string,
  *   sessionFile?: string|null,
  *   purpose?: string|null,
+ *   runId?: string|null,
  *   dir?: string,
  *   configDir?: string,
  * }} [opts]
  */
-export function writeResumeOneShot({ reason, ts, sessionFile, purpose = null, dir = userFunctionsDir(), configDir } = {}) {
+export function writeResumeOneShot({ reason, ts, sessionFile, purpose = null, runId = null, dir = userFunctionsDir(), configDir } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${RESUME_ONESHOT_NAME}.js`);
   const ctx = `previous agent run was interrupted by ${reason} at ${ts}; resume that session, verify any half-finished work (uncommitted files, open PRs, task-doc notes), and finish or cleanly close it out`;
@@ -145,6 +146,7 @@ export function writeResumeOneShot({ reason, ts, sessionFile, purpose = null, di
 export const oneshot = true;
 export const purpose = null;
 export const args = ["--resume-interrupted"];
+${runId ? `export const runId = ${JSON.stringify(runId)};\n` : ""}
 
 import fs from "fs";
 import path from "path";
