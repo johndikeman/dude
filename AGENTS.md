@@ -157,3 +157,25 @@ do not clear locks while their process is alive. spawned runs (DUDE2_RUN_ID set)
 use a per-run agent lock; manual/v1 runs keep the global lock. dispatcher
 concurrency does not make it safe to mutate the same git checkout concurrently;
 stage runs must use independent branches/worktrees where appropriate.
+
+## desktop + android client (dude2)
+
+- `desktop/` is a tauri 2 workspace: vanilla html/css/js + vendored GSAP and
+  Cartograph in `desktop/ui/`, rust command/core modules in
+  `desktop/src-tauri/src/`.
+- `src/dude2/desktop/` is the loopback query bridge (`bridge.js`, `quick.js`,
+  `cli.js`). quick enqueues a normal dispatcher prompt (discord parity) and
+  streams `sessions/<runId>/` jsonl; `/api/full` only returns the same run id.
+- reviewer adds `title` + `lastUsedAt` additively (ordering is
+  `endedAt || mtime`; annotations never reorder). titles use the mega-cheap
+  `desktopTitleModel`, cached once, with prompt/id fallback.
+- every runtime knob is a nix option: `programs.dude2Desktop` and
+  `services.dude2-agent.desktopBridge`; the app reads one generated
+  `config.json`. never hand-edit app config on the target machine.
+- build/test:
+  `nix build .#dude2-desktop`, `nix build .#dude2-android`,
+  `node --test test/test_desktop_*.js`,
+  `(cd desktop/src-tauri && cargo test)`.
+- deployment wiring lives in dotfiles: `vps_nix` adds the Caddy `/desk/*`
+  route and enables the bridge; `nixos-desktop` imports the module and adds
+  `require("dude2")` to `nix/main.lua`. snippets in `desktop/DEPLOYMENT.md`.

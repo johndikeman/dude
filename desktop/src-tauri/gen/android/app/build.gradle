@@ -1,0 +1,21 @@
+plugins {
+  id("com.android.application")
+}
+android {
+  namespace("net.dude2.desktop")
+  compileSdk(34)
+  defaultConfig {
+    applicationId("net.dude2.desktop")
+    minSdk(26)
+    targetSdk(34)
+    versionCode(1)
+    versionName("0.1.0")
+  }
+  signingConfigs {
+    // unsigned by default; dotfiles may pass a keystore for release builds
+  }
+  buildTypes {
+    debug { signingConfig = null }
+    release { signingConfig = null }
+  }
+}

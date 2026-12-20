@@ -1,0 +1,7 @@
+[
+  {"sessionId":"s-old","runId":"run-old","lastUsedAt":"2026-12-01T10:00:00.000Z","models":["m1"],"turns":2,"toolCalls":1,"rating":8},
+  {"sessionId":"s-new","runId":"run-new","lastUsedAt":"2026-12-19T10:00:00.000Z","models":["m2"],"turns":4,"toolCalls":3,"rating":null},
+  {"sessionId":"s-mid","runId":"run-mid","lastUsedAt":"2026-12-10T10:00:00.000Z","models":["m1","m2"],"turns":1,"toolCalls":0,"rating":3},
+  {"sessionId":"s-tie-b","runId":"run-tie-b","lastUsedAt":"2026-12-10T10:00:00.000Z","models":["m3"]},
+  {"sessionId":"s-mtime","runId":"run-mtime","endedAt":null,"mtime":1765000000000}
+]

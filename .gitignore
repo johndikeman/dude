@@ -7,3 +7,6 @@ agent.log
 test_acceptance/
 session-map.json
 sessions/
+
+desktop/src-tauri/target/
+desktop/result

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <title>dude2</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="qt-layer" aria-hidden="true"></div>
+  <header id="shell-head">
+    <strong id="brand">dude2</strong>
+    <input id="search" type="search" placeholder="search id / run / model / hash" autocomplete="off" hidden>
+    <span id="connection-state" class="pill">connecting…</span>
+    <button id="quick-toggle" type="button">quick</button>
+  </header>
+
+  <main id="carousel" tabindex="0">
+    <div id="cards"></div>
+  </main>
+
+  <aside id="search-panel" hidden></aside>
+
+  <section id="session-preview" class="panel hidden"></section>
+  <section id="annotate" class="panel hidden"></section>
+
+  <section id="quick" class="panel hidden">
+    <form id="quick-form">
+      <input id="quick-input" type="text" placeholder="ask dude…" autocomplete="off">
+      <button type="submit">send</button>
+    </form>
+    <pre id="quick-output"></pre>
+    <button id="quick-full" type="button">open full ui</button>
+  </section>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

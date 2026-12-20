@@ -57,6 +57,9 @@ let
     DUDE2_REVIEW_DB=${cfg.reviewer.reviewDb}
     DUDE2_REVIEW_PORT=${toString cfg.reviewer.port}
     DUDE2_REVIEW_EXTRA_SESSION_DIRS=${lib.concatStringsSep ":" cfg.reviewer.extraSessionDirs}
+    DUDE2_DESKTOP_BRIDGE_PORT=${toString cfg.desktopBridge.port}
+    DUDE2_DESKTOP_BRIDGE_TOKEN_FILE=${cfg.desktopBridge.tokenFile}
+    DUDE2_DESKTOP_TITLE_MODEL=${cfg.desktopBridge.titleModel}
     DUDE2_MAX_CONCURRENT_RUNS=${toString cfg.maxConcurrentRuns}
     DUDE2_POLL_INTERVAL_MS=${toString cfg.pollIntervalMs}
     DUDE2_FILE_WATCH_ENABLED=${if cfg.fileWatch.enable then "1" else "0"}
@@ -123,6 +126,12 @@ let
     fi
     exec ${pkg}/bin/dude2-reviewer
   '';
+  desktopBridgeScript = pkgs.writeShellScript "${name}-desktop-bridge" ''
+    if [ -n ${lib.escapeShellArg cfg.desktopBridge.tokenFile} ]; then
+      export DUDE2_DESKTOP_BRIDGE_TOKEN_FILE=${lib.escapeShellArg cfg.desktopBridge.tokenFile}
+    fi
+    exec ${pkg}/bin/dude2-desktop-bridge
+  '';
   syncServices = lib.optional cfg.obsidianSync.enable (syncService "main" cfg.obsidianSync.vaultPath)
     ++ map (vault: syncService vault.name vault.path) cfg.obsidianSync.extraVaults;
 in
@@ -169,6 +178,15 @@ in
       # amendment 2026-11-30: v1 import on by default in the UI, labeled v1.
       extraSessionDirs = lib.mkOption { type = lib.types.listOf lib.types.str; default = [ "${config.home.homeDirectory}/.config/dude/sessions" ]; description = "read-only extra session roots (v1); empty disables v1 import."; };
       reviewDb = pathOption "${cfg.configDirectory}/review/review.db" "session reviewer sqlite db.";
+    };
+    # desktop/android query bridge (src/dude2/desktop). loopback only; the
+    # tailnet Caddy /desk/* route is the transport. titleModel is the
+    # mega-cheap model used once per new session.
+    desktopBridge = {
+      enable = lib.mkOption { type = lib.types.bool; default = true; };
+      port = lib.mkOption { type = lib.types.int; default = 4725; };
+      tokenFile = lib.mkOption { type = lib.types.str; default = ""; description = "optional bearer token file shared with the reviewer."; };
+      titleModel = lib.mkOption { type = lib.types.str; default = "openrouter/free"; };
     };
     maxConcurrentRuns = lib.mkOption { type = lib.types.int; default = 3; };
     pollIntervalMs = lib.mkOption { type = lib.types.int; default = 2000; };
@@ -286,6 +304,21 @@ in
         exit 1
       '';
     }
+    (lib.mkIf cfg.desktopBridge.enable {
+      systemd.user.services."${name}-desktop-bridge" = {
+        Unit = { Description = "${name} desktop query bridge"; After = [ "network.target" ]; StartLimitBurst = 3; StartLimitIntervalSec = "20min"; };
+        Service = {
+          Type = "simple";
+          WorkingDirectory = cfg.workingDirectory;
+          ExecStart = desktopBridgeScript;
+          Restart = "on-failure";
+          RestartSec = "5s";
+          Environment = commonEnvironment;
+          EnvironmentFile = cfg.environmentFiles;
+        };
+        Install.WantedBy = [ "default.target" ];
+      };
+    })
     (lib.mkIf cfg.reviewer.enable {
       # dude2-reviewer.service: long-running, localhost-bound, restart-on-failure
       systemd.user.services."${name}-reviewer" = {

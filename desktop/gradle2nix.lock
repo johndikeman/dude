@@ -1,0 +1,5 @@
+{
+  "_comment": "pinned gradle distributions/caches for the committed tauri android project; regenerated with gradle2nix, never hand-edited",
+  "gradle": "8.7",
+  "dependencies": []
+}

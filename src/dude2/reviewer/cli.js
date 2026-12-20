@@ -8,7 +8,8 @@
 
 import path from "path";
 import { loadConfig } from "../config.js";
-import { openReviewDb, syncSessions, startSessionSync } from "./store.js";
+import { openReviewDb, syncSessions, startSessionSync, generateMissingTitles } from "./store.js";
+import { openRouterTitleCall } from "./title.js";
 import { createServer } from "./server.js";
 
 /** pure arg/env parse (exported separately from main for tests).  * argv
@@ -65,6 +66,26 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   // cli.js owns the boot sync; the scheduler keeps the db current afterwards
   // (periodic rescan + throttled rescan on GET so new sessions show up live).
   const sessionSync = startSessionSync(cfg, db, { intervalMs: cfg.reviewSyncMs });
+  // titles: one mega-cheap model call per new session. no key -> deterministic
+  // prompt/id fallback written by sync; this loop just upgrades them.
+  const titleCall = env.OPENROUTER_API_KEY
+    ? openRouterTitleCall({ apiKey: env.OPENROUTER_API_KEY })
+    : null;
+  /** @type {ReturnType<typeof setInterval>|null} */
+  let titleTimer = null;
+  if (titleCall) {
+    /** @type {() => Promise<void>} */
+    const tick = async () => {
+      try {
+        await generateMissingTitles(db, { model: cfg.desktopTitleModel, callModel: titleCall });
+      } catch (e) {
+        console.error(`dude2-reviewer: title generation failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    void tick();
+    titleTimer = setInterval(tick, 60_000);
+    titleTimer.unref?.();
+  }
   const app = createServer({ cfg, db, sync: () => sessionSync.maybeSync() });
   const addr = await app.listen(cfg.reviewPort ?? 4723, "127.0.0.1");
   console.log(`dude2-reviewer listening on http://127.0.0.1:${addr.port} (db=${path.resolve(cfg.reviewDb)})`);
@@ -73,12 +94,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     ...app,
     close: () => {
       sessionSync.stop();
+      if (titleTimer) clearInterval(titleTimer);
       return close();
     },
   };
   // keep shutdown tidy on systemd stop; unref'd timer won't hold us open
-  process.once("SIGTERM", () => sessionSync.stop());
-  process.once("SIGINT", () => sessionSync.stop());
+  process.once("SIGTERM", () => { sessionSync.stop(); if (titleTimer) clearInterval(titleTimer); });
+  process.once("SIGINT", () => { sessionSync.stop(); if (titleTimer) clearInterval(titleTimer); });
   return { cfg, db, ...wrapped, sessionSync, address: addr };
 }
 

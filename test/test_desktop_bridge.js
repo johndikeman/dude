@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { createBridge } from "../src/dude2/desktop/bridge.js";
+import { parseArgs } from "../src/dude2/desktop/cli.js";
+import { enqueueQuickRun, eventsForEntry } from "../src/dude2/desktop/quick.js";
+
+function tmpdir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "dude2-bridge-"));
+}
+
+/** fake pi SDK: records enqueue calls and writes a fake session jsonl. */
+function fakeSdk(sessionDir, { finish = true } = {}) {
+  const calls = [];
+  return {
+    calls,
+    enqueue(input) {
+      calls.push(input);
+      const dir = path.join(sessionDir, input.runId);
+      fs.mkdirSync(dir, { recursive: true });
+      const lines = [
+        { type: "message", id: "a1", message: { role: "assistant", model: "m", content: [{ type: "text", text: "hello " }], usage: { input: 10, output: 2, cost: { total: 0.1 } } } },
+        { type: "message", id: "a2", message: { role: "assistant", model: "m", content: [{ type: "text", text: "world 🌍" }], usage: { input: 0, output: 3, cost: { total: 0.2 } } } },
+      ];
+      if (finish) lines.push({ type: "done" });
+      fs.writeFileSync(path.join(dir, "2026_sess.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+      return { id: calls.length };
+    },
+    isRunDone: () => finish,
+  };
+}
+
+async function startBridge({ finish = true, tokenFile = null } = {}) {
+  const dir = tmpdir();
+  const sessionDir = path.join(dir, "sessions");
+  const cfg = {
+    configDir: dir,
+    sessionDir,
+    model: "test-model",
+    desktopBridgePort: 0,
+    desktopBridgeTokenFile: tokenFile,
+  };
+  const sdk = fakeSdk(sessionDir, { finish });
+  const bridge = createBridge({ cfg, piSdk: sdk, probe: async () => ({ reviewer: true }) });
+  const addr = await bridge.listen("127.0.0.1", 0);
+  return { bridge, sdk, cfg, port: addr.port, dir };
+}
+
+async function stop(ctx) {
+  await ctx.bridge.close();
+  fs.rmSync(ctx.dir, { recursive: true, force: true });
+}
+
+test("health reports version/model/reviewer without leaking a token", async () => {
+  const ctx = await startBridge();
+  try {
+    const res = await fetch(`http://127.0.0.1:${ctx.port}/api/health`);
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.ok, true);
+    assert.equal(body.model, "test-model");
+    assert.equal(body.reviewer, true);
+    assert.equal(typeof body.version, "string");
+  } finally {
+    await stop(ctx);
+  }
+});
+
+test("POST /api/quick enqueues a normal api prompt and streams ordered NDJSON", async () => {
+  const ctx = await startBridge();
+  try {
+    const res = await fetch(`http://127.0.0.1:${ctx.port}/api/quick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "hi dude" }),
+    });
+    assert.equal(res.status, 200);
+    const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(events[0].type, "run");
+    const runId = events[0].runId;
+    assert.equal(ctx.sdk.calls.length, 1);
+    assert.equal(ctx.sdk.calls[0].source, "api");
+    assert.equal(ctx.sdk.calls[0].type, "prompt");
+    assert.equal(ctx.sdk.calls[0].prompt, "hi dude");
+    assert.equal(ctx.sdk.calls[0].runId, runId);
+    const deltas = events.filter((e) => e.type === "delta").map((e) => e.text).join("");
+    assert.equal(deltas, "hello world 🌍");
+    assert.ok(events.some((e) => e.type === "usage"));
+    assert.equal(events.at(-1).type, "done");
+  } finally {
+    await stop(ctx);
+  }
+});
+
+test("POST /api/full returns the existing run id without enqueueing", async () => {
+  const ctx = await startBridge();
+  try {
+    const res = await fetch(`http://127.0.0.1:${ctx.port}/api/full`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ runId: "run-existing", prompt: "ignored" }),
+    });
+    const body = await res.json();
+    assert.equal(res.status, 200);
+    assert.equal(body.runId, "run-existing");
+    assert.equal(ctx.sdk.calls.length, 0);
+  } finally {
+    await stop(ctx);
+  }
+});
+
+test("token file enforces bearer auth and is never echoed", async () => {
+  const dir = tmpdir();
+  const tokenFile = path.join(dir, "token");
+  fs.writeFileSync(tokenFile, "s3cret\n");
+  const ctx = await startBridge({ tokenFile });
+  try {
+    const unauth = await fetch(`http://127.0.0.1:${ctx.port}/api/health`);
+    assert.equal(unauth.status, 401);
+    const res = await fetch(`http://127.0.0.1:${ctx.port}/api/health`, { headers: { authorization: "Bearer s3cret" } });
+    const text = await res.text();
+    assert.equal(res.status, 200);
+    assert.doesNotMatch(text, /s3cret/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    await ctx.bridge.close();
+  }
+});
+
+test("enqueueQuickRun and event mapping are pure seams", () => {
+  assert.throws(() => enqueueQuickRun({ enqueue() {}, prompt: "  " }));
+  assert.throws(() => enqueueQuickRun({ prompt: "x" }));
+  const seen = [];
+  const out = enqueueQuickRun({ enqueue: (i) => (seen.push(i), { id: 1 }), prompt: "test", runId: "run-x" });
+  assert.equal(out.runId, "run-x");
+  assert.equal(seen[0].source, "api");
+  assert.deepEqual(eventsForEntry({ type: "done" }), [{ type: "done" }]);
+  assert.deepEqual(eventsForEntry({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }), [{ type: "delta", text: "ok" }]);
+});
+
+test("parseArgs handles modes, ports, env, and unknown flags", () => {
+  assert.deepEqual(parseArgs([], {}), { mode: "bridge", port: null, help: false });
+  assert.equal(parseArgs(["--quick"], {}).mode, "quick");
+  assert.equal(parseArgs(["--full"], {}).mode, "full");
+  assert.equal(parseArgs(["--port", "0"], {}).port, 0);
+  assert.equal(parseArgs([], { DUDE2_DESKTOP_BRIDGE_PORT: "4799" }).port, 4799);
+  assert.throws(() => parseArgs(["--wat"], {}), /unknown flag/);
+});
