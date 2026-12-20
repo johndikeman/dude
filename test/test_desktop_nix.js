@@ -55,6 +55,14 @@ test("prebuilt desktop manifest matches its release tag (when present)", () => {
   assert.equal(manifest.tag, `desktop-${hex.slice(0, 12)}`);
 });
 
+test("prebuilt binary is fetched executable so buildEnv links it", () => {
+  // fetchurl defaults to 0444; buildEnv only links executable files from bin/,
+  // so a read-only bundle silently vanishes from the profile (and PATH).
+  const nix = read("desktop/nix/prebuilt.nix");
+  assert.match(nix, /executable\s*=\s*true/);
+  assert.match(nix, /\$out\/bin\/dude2-desktop/);
+});
+
 test("flake and module expose the prebuilt desktop binary", () => {
   const flake = read("flake.nix");
   assert.match(flake, /dude2-desktop-bin/);
