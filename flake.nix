@@ -176,6 +176,19 @@
 
           packages.dude2-desktop = pkgs.callPackage ./desktop/nix/package.nix { };
 
+          # prebuilt desktop binary: CI (desktop-build.yml) compiles + bundles
+          # the app, publishes `dude2-desktop-arx` as a GitHub release asset,
+          # and commits desktop/prebuilt.json here. this package downloads that
+          # asset, so `home-manager switch` with programs.dude2Desktop.usePrebuilt
+          # never runs cargo. no local rust build.
+          packages.dude2-desktop-bin = pkgs.callPackage ./desktop/nix/prebuilt.nix {
+            prebuilt =
+              if builtins.pathExists ./desktop/prebuilt.json then
+                builtins.fromJSON (builtins.readFile ./desktop/prebuilt.json)
+              else
+                null;
+          };
+
           packages.dude2-android = pkgs.callPackage ./desktop/nix/android.nix {
             inherit (pkgs) androidenv jdk17 nodejs_24 rustPlatform;
           };

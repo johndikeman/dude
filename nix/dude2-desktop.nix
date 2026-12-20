@@ -28,7 +28,25 @@ in
     enable = lib.mkEnableOption "dude2 desktop client";
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.dude2-desktop;
+      default =
+        if cfg.usePrebuilt then
+          self.packages.${pkgs.stdenv.hostPlatform.system}.dude2-desktop-bin
+        else
+          self.packages.${pkgs.stdenv.hostPlatform.system}.dude2-desktop;
+      defaultText = lib.literalMD ''
+        `self.packages.<system>.dude2-desktop` (or `dude2-desktop-bin` when
+        {option}`programs.dude2Desktop.usePrebuilt` is enabled)
+      '';
+    };
+    usePrebuilt = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Install the prebuilt desktop binary published by CI instead of
+        compiling the tauri app locally. Requires the dude flake revision to
+        have `desktop/prebuilt.json` (published by the *Build desktop binary*
+        workflow). Avoids a rust build on switch.
+      '';
     };
     url = lib.mkOption { type = lib.types.str; default = "https://vps.bream-hexatonic.ts.net"; };
     bridgeUrl = lib.mkOption { type = lib.types.str; default = "https://vps.bream-hexatonic.ts.net/desk"; };

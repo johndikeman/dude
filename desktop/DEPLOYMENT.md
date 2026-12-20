@@ -54,7 +54,9 @@ download:
 
 1. open PR #169 (or the `dude2` branch) -> **Checks** -> *Build desktop binary*,
    or go to **Actions** -> *Build desktop binary* -> newest successful run.
-2. scroll to **Artifacts**, download `dude2-desktop-<sha>.zip`.
+2. scroll to **Artifacts**, download `dude2-desktop-<sha>.zip` (30-day
+   retention), or grab the same file from **Releases** (tag `desktop-<hash>`,
+   permanent).
 3. unzip, then:
 
 ```bash
@@ -63,5 +65,33 @@ chmod +x dude2-desktop-arx
 ```
 
 first launch extracts the runtime closure, so it is slower; later launches are
-normal. artifacts are retained for 30 days. no signing, no release upload yet;
-attach `dude2-desktop-arx` to a release manually if you want a stable link.
+normal.
+
+## prebuilt binary through nix (no rust, no manual download)
+
+the same arx asset is wired into the flake, so a nixos/home-manager rebuild can
+pull it instead of compiling the app. two ways:
+
+```nix
+# direct
+programs.dude2Desktop.package =
+  inputs.dude.packages.${system}.dude2-desktop-bin;
+
+# or the convenience switch
+programs.dude2Desktop.usePrebuilt = true;
+```
+
+`dude2-desktop-bin` fetches the release asset recorded in
+`desktop/prebuilt.json` (hash + release tag). the workflow writes that file
+right after publishing the release and commits it back to the branch, so a
+`nix flake update dude` picks up a new binary. if the file is absent (CI hasn't
+run since the feature landed) the package fails with a clear message and the
+source build `.#dude2-desktop` still works.
+
+caveats:
+
+- the arx bundle is ~450MB and extracts to `~/.cache` on first launch.
+- it needs unprivileged namespaces/bubblewrap at runtime; normal NixOS desktop
+  hosts have that. containers often don't (bind-mount permission errors).
+- pin the flake input to a revision that contains `desktop/prebuilt.json`.
+  the revision baked into the binary is `prebuilt.json`'s `rev`.
