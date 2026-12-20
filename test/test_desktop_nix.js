@@ -51,15 +51,25 @@ test("prebuilt desktop manifest matches its release tag (when present)", () => {
   const hex = Buffer.from(manifest.hash.slice("sha256-".length), "base64").toString("hex");
   assert.equal(hex.length, 64, "sri hash must decode to 32 bytes");
   // the release tag is the first 12 hex chars of the asset content hash, so
-  // json and asset can never drift apart.
+  // json and asset can never drift apart. `hash` is flat content; `narHash`
+  // is the NAR hash fetchurl checks once it chmods the download executable.
   assert.equal(manifest.tag, `desktop-${hex.slice(0, 12)}`);
+  if (manifest.narHash) {
+    assert.match(manifest.narHash, /^sha256-[A-Za-z0-9+/=]+$/, "narHash must be an sri sha256");
+    const narHex = Buffer.from(manifest.narHash.slice("sha256-".length), "base64").toString("hex");
+    assert.equal(narHex.length, 64, "nar hash must decode to 32 bytes");
+  }
 });
 
 test("prebuilt binary is fetched executable so buildEnv links it", () => {
   // fetchurl defaults to 0444; buildEnv only links executable files from bin/,
   // so a read-only bundle silently vanishes from the profile (and PATH).
   const nix = read("desktop/nix/prebuilt.nix");
-  assert.match(nix, /executable\s*=\s*true/);
+  // new manifests carry narHash; `executable` must follow it, otherwise
+  // fetchurl validates a flat hash but produces a NAR-hashed executable.
+  assert.match(nix, /hasNar\s*=\s*prebuilt\s*!=\s*null\s*&&\s*prebuilt\s*\?\s*narHash/);
+  assert.match(nix, /hash\s*=\s*if\s+hasNar\s+then\s+prebuilt\.narHash\s+else\s+prebuilt\.hash/);
+  assert.match(nix, /executable\s*=\s*hasNar/);
   assert.match(nix, /\$out\/bin\/dude2-desktop/);
 });
 

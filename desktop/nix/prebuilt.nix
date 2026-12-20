@@ -7,9 +7,12 @@
 #
 # `prebuilt` is desktop/prebuilt.json, written by
 # .github/workflows/desktop-build.yml after a successful build:
-#   { "rev": "<source sha>", "tag": "desktop-<hash>", "hash": "sha256-..." }
-# the release tag is derived from the *content* hash, so the file and the
-# asset can never disagree.
+#   { "rev": "<source sha>", "tag": "desktop-<content hash>",
+#     "hash": "sha256-...", "narHash": "sha256-..." }
+# `hash` is the flat content hash (kept so the tag stays content-addressed);
+# `narHash` is what fetchurl compares against when `executable = true`, because
+# the executable bit is part of the NAR serialization. manifests from before
+# the executable fix have no narHash and fall back to the old flat fetch.
 {
   lib,
   runCommand,
@@ -18,14 +21,19 @@
 }:
 
 let
+  # new manifests carry the NAR hash, which is what fetchurl verifies when
+  # it marks the download executable. older manifests only have the flat
+  # content hash, so they must stay on the non-executable (flat) fetch.
+  hasNar = prebuilt != null && prebuilt ? narHash;
   arx = fetchurl {
     url = "https://github.com/johndikeman/dude/releases/download/${prebuilt.tag}/dude2-desktop-arx";
-    hash = prebuilt.hash;
+    hash = if hasNar then prebuilt.narHash else prebuilt.hash;
     name = "dude2-desktop-arx";
     # fetchurl defaults to mode 0444, and buildEnv only links *executable*
     # files from a package's bin/ into the profile. without this the release
     # asset is silently dropped from PATH and `dude2-desktop` looks uninstalled.
-    executable = true;
+    # the executable bit is part of the NAR, hence the separate narHash above.
+    executable = hasNar;
   };
 
   # keep evaluation working before CI has published a binary: instead of
@@ -40,7 +48,10 @@ runCommand "dude2-desktop-bin${lib.optionalString (!missing) "-${prebuilt.rev}"}
     mainProgram = "dude2-desktop";
     platforms = [ "x86_64-linux" ];
   };
-  passthru = { inherit missing; } // lib.optionalAttrs (!missing) { inherit (prebuilt) rev hash tag; };
+  passthru = { inherit missing; } // lib.optionalAttrs (!missing) (lib.filterAttrs (_: v: v != null) {
+    inherit (prebuilt) rev hash tag;
+    narHash = prebuilt.narHash or null;
+  });
 } (
   if missing then
     ''
