@@ -117,6 +117,8 @@ test("thread callback context carries the run id, latest message, and thread his
   assert.equal(entry.runId, "run-1");
   assert.match(entry.context, /run: run-1\nyes, do that/);
   assert.match(entry.context, /## discord thread content \(oldest first\)/);
+  assert.match(entry.context, /<discord_history>/);
   assert.match(entry.context, /john: start the thing/);
   assert.match(entry.context, /dude: working on it/);
+  assert.match(entry.context, /<\/discord_history>/);
 });

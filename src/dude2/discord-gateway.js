@@ -142,9 +142,32 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
 }
 
 /**
+ * escape a value so it cannot break out of the transcript's HTML-like tags.
+ * history is model context, not rendered HTML, but keeping the tag structure
+ * intact matters: a literal `</message>` in a chat message must not end the
+ * message block early.
+ * @param {unknown} value
+ */
+export function escapeDiscordContextText(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+/**
+ * @param {unknown} value
+ */
+function escapeDiscordContextAttribute(value) {
+  return escapeDiscordContextText(value)
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
  * fetch the messages that came before this one in a discord thread and render
- * them as a compact transcript. best-effort: a missing/failed fetch, an empty
- * thread, or a slow discord API must never drop the prompt.
+ * them as a compact, tagged transcript. best-effort: a missing/failed fetch,
+ * an empty thread, or a slow discord API must never drop the prompt.
  *
  * exported for unit testing. `before` keeps the message being ingested out of
  * the history; the prompt already carries its content separately.
@@ -180,18 +203,18 @@ export async function fetchThreadContent(message, {
       .sort(/**
        */
       (a, b) => (a.createdTimestamp ?? 0) - (b.createdTimestamp ?? 0));
-    const lines = messages.map(/**
+    const blocks = messages.map(/**
      */
     (m) => {
       const author = m.author?.tag || m.author?.username || m.author?.id || "unknown";
       const body = String(m.content ?? "").trim()
         || (m.attachments?.size ? "[attachment]" : "[embed]");
-      return `${author}: ${body}`;
+      return `<message author="${escapeDiscordContextAttribute(author)}">\n${escapeDiscordContextText(body)}\n</message>`;
     });
-    if (!lines.length) return null;
+    if (!blocks.length) return null;
 
-    const content = lines.join("\n");
-    return content.length > maxChars ? `...\n${content.slice(-maxChars)}` : content;
+    const content = blocks.join("\n\n");
+    return content.length > maxChars ? `<truncated>\n${content.slice(-maxChars)}` : content;
   } finally {
     clearTimeout(timer);
   }
