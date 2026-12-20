@@ -92,27 +92,35 @@ WebKitGTK refuses to init EGL on a GPU-less host with the classic
 `EGL_BAD_PARAMETER`. Two ways forward:
 
 1. **prefer the html path above** — it verifies the UI without a GPU.
-2. if you must capture the *real* window, run under Xvfb with software GL:
+2. if you must capture the *real* window, run under Xvfb with a mesa **from the
+   app's own pinned nixpkgs** (not `nixpkgs#mesa`/unstable). a newer mesa is
+   built against a newer glibc and libglvnd silently fails to load it, so
+   surfaceless EGL is skipped and the default display aborts.
 
 ```bash
-# xvfb / xw / imagemagick are optional; use xvfb-run if present, else the store
-XVFB=$(command -v Xvfb || ls /nix/store/*-xvfb-*/bin/Xvfb | head -1)
+# mesa matching the app closure (first run builds/fetches it)
+REV=$(nix flake metadata --json | python3 -c 'import sys,json;print(json.load(sys.stdin)["locks"]["nodes"]["nixpkgs"]["locked"]["rev"])')
+nix build "github:nixos/nixpkgs/$REV#mesa" -o /tmp/mesa-pinned
+
+XVFB=$(ls /nix/store/*-xvfb-*/bin/Xvfb | head -1)
 $XVFB :99 -screen 0 1280x800x24 &
 export DISPLAY=:99
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
-export WEBKIT_DISABLE_DMABUF_RENDERER=1
-export LIBGL_ALWAYS_SOFTWARE=1
+MESA=/tmp/mesa-pinned
+export __EGL_VENDOR_LIBRARY_FILENAMES=$MESA/share/glvnd/egl_vendor.d/50_mesa.json
+export LIBGL_DRIVERS_PATH=$MESA/lib/dri
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe EGL_PLATFORM=x11
+export WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
 export GDK_BACKEND=x11
-./result/bin/dude2-desktop &
-sleep 3
-# capture the root window
-( command -v import && import -window root /tmp/native.png ) \
-  || ( command -v scrot && DISPLAY=:99 scrot /tmp/native.png ) \
-  || echo "install imagemagick (import) or scrot for native capture"
+export XDG_CONFIG_HOME=/tmp/xdg   # config.json pointing at 127.0.0.1 services
+./result/bin/dude2-desktop &   # or --quick
+sleep 6
+IMPORT=$(ls /nix/store/*-imagemagick-*/bin/import | head -1)
+$IMPORT -window root /tmp/native.png
 ```
 
-The `EGL_BAD_PARAMETER` fix is the four env vars above; see
-`docs/egl-headless.md` for the diagnosis.
+The full diagnosis and why the unstable mesa fails is in
+`docs/egl-headless.md`. verified working: `docs/ui-screenshots/05-native-tauri-carousel.png`
+and `06-native-tauri-quick.png`.
 
 ## troubleshooting
 

@@ -36,3 +36,26 @@ the module writes `~/.config/hypr/dude2.lua`; add one line to `nix/main.lua`:
 ```lua
 require("dude2")
 ```
+
+## prebuilt desktop binary (no local rust)
+
+john doesn't build rust locally. `.github/workflows/desktop-build.yml` runs
+`nix build .#dude2-desktop` on `ubuntu-latest` for pushes touching `desktop/**`,
+`nix/dude2-desktop.nix`, `flake.nix`, or the workflow itself (also
+`workflow_dispatch`). it uploads `.deb` / `.AppImage` / `.rpm` if the package
+produces them plus the raw `dude2-desktop` binary as an Actions artifact.
+
+download:
+
+1. open PR #169 (or the `dude2` branch) -> **Checks** -> *Build desktop binary*,
+   or go to **Actions** -> *Build desktop binary* -> newest run.
+2. scroll to **Artifacts**, download `dude2-desktop-<sha>.zip`.
+3. unzip and either:
+
+```bash
+sudo dpkg -i dude2-desktop_*.deb      # if a .deb is present
+./dude2-desktop                        # raw binary fallback
+```
+
+artifacts are retained for 30 days. no signing, no release upload yet; attach
+to a release manually if you want a stable download link.
