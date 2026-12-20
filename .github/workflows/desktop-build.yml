@@ -70,10 +70,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # flat content hash: keeps the release tag content-addressed
           HASH="$(nix hash file --type sha256 --sri dist/dude2-desktop-arx)"
+          # NAR hash: fetchurl verifies this when `executable = true` (the
+          # executable bit is part of the NAR). storing the flat hash while
+          # the module asks fetchurl to chmod +x causes a hash mismatch on
+          # every non-cached rebuild.
+          NAR_HASH="$(nix hash path --type sha256 --sri dist/dude2-desktop-arx)"
           HEX="$(sha256sum dist/dude2-desktop-arx | cut -d' ' -f1)"
           TAG="desktop-${HEX:0:12}"
           echo "hash=$HASH" >> "$GITHUB_OUTPUT"
+          echo "nar_hash=$NAR_HASH" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           # tag by content hash: identical rebuilds reuse the release, and the
           # URL can never point at a different binary than prebuilt.json says.
@@ -98,15 +105,22 @@ jobs:
         env:
           TAG: ${{ steps.release.outputs.tag }}
           HASH: ${{ steps.release.outputs.hash }}
+          NAR_HASH: ${{ steps.release.outputs.nar_hash }}
         run: |
           set -euo pipefail
           cat > desktop/prebuilt.json <<JSON
           {
             "rev": "${{ github.sha }}",
             "tag": "$TAG",
-            "hash": "$HASH"
+            "hash": "$HASH",
+            "narHash": "$NAR_HASH"
           }
           JSON
+
+          # prove the manifest the module will actually consume builds end to
+          # end. this catches flat/nar hash drift before it reaches a laptop.
+          sleep 10
+          nix build .#dude2-desktop-bin -o result-prebuilt
           git add desktop/prebuilt.json
           if git diff --cached --quiet -- desktop/prebuilt.json; then
             echo "prebuilt.json already current"
