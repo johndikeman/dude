@@ -217,7 +217,13 @@ export function ingestDiscordMessage(db, {
   // it, not just the latest line. the gateway fetches this before the new
   // message, so the current content is not duplicated.
   if (threadContent) {
-    context.push("", "## discord thread content (oldest first)", threadContent);
+    context.push(
+      "",
+      "## discord thread content (oldest first)",
+      "<discord_history>",
+      threadContent,
+      "</discord_history>",
+    );
   }
   const entry = {
     source: "discord",
