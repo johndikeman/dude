@@ -40,3 +40,30 @@ test("android project/lock and install docs are committed", () => {
   assert.match(readme, /unsigned apk/i);
   assert.match(readme, /sideload/i);
 });
+
+test("prebuilt desktop manifest matches its release tag (when present)", () => {
+  // desktop/prebuilt.json is written by CI after the first successful build;
+  // before that the source build is the only path, so skip instead of failing.
+  if (!fs.existsSync("desktop/prebuilt.json")) return;
+  const manifest = JSON.parse(read("desktop/prebuilt.json"));
+  assert.match(manifest.rev, /^[0-9a-f]{40}$/, "rev must be a full commit sha");
+  assert.match(manifest.hash, /^sha256-[A-Za-z0-9+/=]+$/, "hash must be an sri sha256");
+  const hex = Buffer.from(manifest.hash.slice("sha256-".length), "base64").toString("hex");
+  assert.equal(hex.length, 64, "sri hash must decode to 32 bytes");
+  // the release tag is the first 12 hex chars of the asset content hash, so
+  // json and asset can never drift apart.
+  assert.equal(manifest.tag, `desktop-${hex.slice(0, 12)}`);
+});
+
+test("flake and module expose the prebuilt desktop binary", () => {
+  const flake = read("flake.nix");
+  assert.match(flake, /dude2-desktop-bin/);
+  assert.match(flake, /desktop\/nix\/prebuilt\.nix/);
+  assert.match(flake, /desktop\/prebuilt\.json/);
+  const nix = read("nix/dude2-desktop.nix");
+  assert.match(nix, /usePrebuilt/);
+  assert.match(nix, /dude2-desktop-bin/);
+  const workflow = read(".github/workflows/desktop-build.yml");
+  assert.match(workflow, /gh release create/);
+  assert.match(workflow, /desktop\/prebuilt\.json/);
+});
