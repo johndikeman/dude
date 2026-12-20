@@ -129,6 +129,35 @@ test("token file enforces bearer auth and is never echoed", async () => {
   }
 });
 
+
+test("CORS preflight lets the tauri webview stream quick NDJSON", async () => {
+  const ctx = await startBridge();
+  try {
+    const preflight = await fetch(`http://127.0.0.1:${ctx.port}/api/quick`, {
+      method: "OPTIONS",
+      headers: {
+        origin: "tauri://localhost",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type, authorization",
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), "tauri://localhost");
+    assert.match(preflight.headers.get("access-control-allow-methods"), /POST/);
+    assert.match(preflight.headers.get("access-control-allow-headers"), /authorization/);
+
+    const res = await fetch(`http://127.0.0.1:${ctx.port}/api/quick`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "tauri://localhost" },
+      body: JSON.stringify({ prompt: "cors check" }),
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("access-control-allow-origin"), "tauri://localhost");
+  } finally {
+    await stop(ctx);
+  }
+});
+
 test("enqueueQuickRun and event mapping are pure seams", () => {
   assert.throws(() => enqueueQuickRun({ enqueue() {}, prompt: "  " }));
   assert.throws(() => enqueueQuickRun({ prompt: "x" }));

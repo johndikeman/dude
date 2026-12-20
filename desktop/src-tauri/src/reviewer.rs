@@ -44,6 +44,47 @@ pub fn map_session_payload(json: &Value) -> Vec<SessionRow> {
     .unwrap_or_default()
 }
 
+
+fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char)
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+/// compose an api url from a base (possibly with a `/desk` style prefix),
+/// path segments, and query pairs. path segments are percent-encoded.
+pub fn api_url(base: &str, segments: &[&str], query: &[(String, String)]) -> Result<String, String> {
+    let base = base.trim().trim_end_matches('/');
+    if base.is_empty() {
+        return Err("endpoint is not configured".into());
+    }
+    if !(base.starts_with("http://") || base.starts_with("https://")) {
+        return Err(format!("invalid endpoint: {base}"));
+    }
+    let mut url = base.to_string();
+    for segment in segments {
+        url.push('/');
+        url.push_str(&percent_encode(segment.trim_matches('/')));
+    }
+    if !query.is_empty() {
+        url.push('?');
+        let encoded = query
+            .iter()
+            .map(|(key, value)| format!("{}={}", percent_encode(key), percent_encode(value)))
+            .collect::<Vec<_>>()
+            .join("&");
+        url.push_str(&encoded);
+    }
+    Ok(url)
+}
+
 /// server-side bearer header; the token never crosses into the webview.
 pub fn auth_header(token: Option<&str>) -> Option<String> {
     token
@@ -72,6 +113,23 @@ mod tests {
         assert_eq!(auth_header(Some("abc")), Some("Bearer abc".into()));
         assert_eq!(auth_header(Some("  ")), None);
         assert_eq!(auth_header(None), None);
+    }
+
+
+    #[test]
+    fn api_url_keeps_path_prefix_and_encodes_segments() {
+        let url = api_url(
+            "https://vps.tailnet.ts.net/desk/",
+            &["api", "sessions", "a b/c"],
+            &[("needsReview".into(), "true".into())],
+        )
+        .unwrap();
+        assert_eq!(
+            url,
+            "https://vps.tailnet.ts.net/desk/api/sessions/a%20b%2Fc?needsReview=true"
+        );
+        assert_eq!(api_url("", &[], &[]).unwrap_err(), "endpoint is not configured");
+        assert!(api_url("vps", &[], &[]).is_err());
     }
 
     #[test]

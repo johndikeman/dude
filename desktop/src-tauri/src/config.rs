@@ -37,6 +37,21 @@ pub fn merge_config(mut defaults: Value, file: Value) -> Value {
     }
 }
 
+
+/// javascript injected into the webview before the UI modules run. it carries
+/// the merged config (including any optional token) plus the quick route flag.
+pub fn webview_script(config: &Value, quick: bool) -> String {
+    let json = serde_json::to_string(config).unwrap_or_else(|_| "{}".into());
+    let json = json
+        .replace("</", "<\\/")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029");
+    format!(
+        "window.__DUDE2_CONFIG__ = {json}; window.__DUDE2_QUICK__ = {};",
+        if quick { "true" } else { "false" }
+    )
+}
+
 /// resolve the config path: DUDE2_DESKTOP_CONFIG beats XDG.
 pub fn resolve_config_path(env: &std::collections::HashMap<String, String>, xdg: Option<&Path>) -> PathBuf {
     if let Some(path) = env.get("DUDE2_DESKTOP_CONFIG") {
@@ -91,6 +106,16 @@ mod tests {
         let cfg = merge_config(defaults(), json!({"keymap": {"next": ["n"]}}));
         assert_eq!(cfg["keymap"]["next"], json!(["n"]));
         assert_eq!(cfg["theme"], "midnight");
+    }
+
+
+    #[test]
+    fn webview_script_injects_config_and_quick_flag() {
+        let script = webview_script(&json!({"bridgeUrl": "https://x/desk", "token": "t"}), true);
+        assert!(script.starts_with("window.__DUDE2_CONFIG__ = {"));
+        assert!(script.contains(r#""bridgeUrl":"https://x/desk""#));
+        assert!(script.ends_with("window.__DUDE2_QUICK__ = true;"));
+        assert!(webview_script(&json!({}), false).ends_with("window.__DUDE2_QUICK__ = false;"));
     }
 
     #[test]

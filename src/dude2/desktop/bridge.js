@@ -11,10 +11,22 @@ import { enqueueQuickRun, tailRunStream } from "./quick.js";
 
 const BODY_LIMIT = 200_000;
 
+/** permissive-but-local CORS for the packaged tauri webview (tauri://localhost). */
+function corsHeaders(req) {
+  const origin = String(req.headers.origin ?? "") || "*";
+  return {
+    "access-control-allow-origin": origin,
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type, authorization",
+    "access-control-max-age": "86400",
+    vary: "origin",
+  };
+}
+
 /** @param {import("http").ServerResponse} res */
 function json(res, status, body) {
   const data = JSON.stringify(body);
-  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(data) });
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(data), ...(res.__cors ?? {}) });
   res.end(data);
 }
 
@@ -99,6 +111,14 @@ export function createBridge({ cfg, piSdk, fsMod = fs, probe = null }) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const p = decodeURIComponent(url.pathname);
+    // tauri webviews have their own origin; allow the bridge preflight so
+    // quick NDJSON can stream without going through a command shim.
+    res.__cors = corsHeaders(req);
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, res.__cors);
+      res.end();
+      return;
+    }
     if (!authorized(token, req)) return json(res, 401, { error: "unauthorized" });
 
     try {
@@ -122,6 +142,7 @@ export function createBridge({ cfg, piSdk, fsMod = fs, probe = null }) {
           "content-type": "application/x-ndjson; charset=utf-8",
           "cache-control": "no-cache",
           connection: "keep-alive",
+          ...res.__cors,
         });
         /** @param {Record<string, unknown>} event */
         const send = (event) => {

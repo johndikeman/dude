@@ -10,7 +10,7 @@ import { initJuice } from "./juice.js";
 import { mergeKeymap, applyKeymap } from "./keymap.js";
 
 const cfg = globalThis.__DUDE2_CONFIG__ ?? {};
-const quickMode = new URLSearchParams(location.search).get("quick") === "1";
+const quickMode = globalThis.__DUDE2_QUICK__ === true || new URLSearchParams(location.search).get("quick") === "1";
 const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 
 const $ = (id) => document.getElementById(id);
@@ -43,12 +43,19 @@ async function loadSessions() {
   try {
     const data = await reviewerCommand("list_sessions", {});
     carousel.setSessions(data?.sessions ?? data ?? []);
+    const focusRun = globalThis.sessionStorage?.getItem("dude2.focusRun");
+    if (focusRun) {
+      const index = carousel.sessions.findIndex((s) => s.runId === focusRun || s.sessionId === focusRun);
+      if (index >= 0) carousel.snapToIndex(index);
+      globalThis.sessionStorage?.removeItem("dude2.focusRun");
+    }
   } catch {
     carousel.setSessions([]);
   }
 }
 
 function bindShell() {
+  let lastQuickRun = null;
   const keymap = mergeKeymap(cfg.keymap ?? {});
   applyKeymap(document.body, keymap, {
     next: () => carousel.snapToIndex(carousel.activeIndex + 1),
@@ -69,9 +76,10 @@ function bindShell() {
       output: $("quick-output"),
       token: cfg.token ?? null,
       enabled: animated({ reducedMotion: reduced, appDisabled: cfg.animations === false }),
+      onRun: (runId) => { lastQuickRun = runId; },
     });
   });
-  $("quick-full").addEventListener("click", () => openFullUi(null));
+  $("quick-full").addEventListener("click", () => openFullUi(lastQuickRun));
 }
 
 function toggleSearch() {

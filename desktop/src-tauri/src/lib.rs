@@ -1,9 +1,12 @@
-//! pure, testable core of the dude2 desktop shell. the thin tauri command
-//! layer lives in main.rs and stays untested glue.
+//! pure, testable core of the dude2 desktop shell, plus the tauri command
+//! layer behind the `desktop` feature.
 
 pub mod config;
 pub mod quick;
 pub mod reviewer;
 pub mod tailscale;
+
+#[cfg(feature = "desktop")]
+pub mod commands;
 
 pub use config::{merge_config, resolve_config_path};
