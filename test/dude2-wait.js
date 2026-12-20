@@ -50,6 +50,15 @@ export async function check({ state }) {
 }
 `;
 
+const OWNED_FN = `
+export const runId = "run-owner01";
+export const purpose = null;
+export async function check({ state }) {
+  if (state === null) return { fire: false, state: { n: 0 } };
+  return { fire: true, context: "continue the run that made me", state: { n: 1 } };
+}
+`;
+
 test("first tick baselines, second tick enqueues and rewinds state", async (t) => {
   const { cfg, db } = fixture(t);
   fs.writeFileSync(path.join(cfg.waitFunctionsDir, "flip.js"), FLIP_FN);
@@ -126,6 +135,55 @@ test("purpose + sessionFile survive onto the queue entry", async (t) => {
   assert.equal(entry.type, "purpose");
   assert.match(entry.context ?? "", /^purpose: eng-orchestrator\nstage: implement$/);
   assert.deepEqual(entry.args, ["--resume-session", "/tmp/session.jsonl"]);
+});
+
+test("a wait function can own a run id: the fired run shares it", async (t) => {
+  const { cfg, db } = fixture(t);
+  fs.writeFileSync(path.join(cfg.waitFunctionsDir, "flip.js"), OWNED_FN);
+
+  await runWaitFunctions({ cfg, db, invoke: true }); // baseline
+  const results = await runWaitFunctions({ cfg, db, invoke: true }); // enqueue
+  const entry = peekNext(db);
+  assert.ok(entry);
+  assert.equal(entry.runId, "run-owner01");
+  assert.equal(results[0].runId, "run-owner01");
+  assert.equal(loadState(cfg.waitStateFile)._runner.flip.runId, "run-owner01");
+});
+
+test("sessionFile under a run's session dir infers the same run id", async (t) => {
+  const { cfg, db } = fixture(t);
+  const sessionFile = path.join(cfg.sessionDir, "run-infer01", "session.jsonl");
+  fs.mkdirSync(path.dirname(sessionFile), { recursive: true });
+  fs.writeFileSync(sessionFile, "{}\n");
+  fs.writeFileSync(path.join(cfg.waitFunctionsDir, "flip.js"), `
+export const purpose = null;
+export async function check({ state }) {
+  if (state === null) return { fire: false, state: { n: 0 } };
+  return { fire: true, context: "resume my run", sessionFile: ${JSON.stringify(sessionFile)}, state: { n: 1 } };
+}
+`);
+
+  await runWaitFunctions({ cfg, db, invoke: true }); // baseline
+  await runWaitFunctions({ cfg, db, invoke: true }); // enqueue
+  const entry = peekNext(db);
+  assert.ok(entry);
+  assert.equal(entry.runId, "run-infer01");
+  assert.deepEqual(entry.args, ["--resume-session", sessionFile]);
+});
+
+test("runId returned from check wins over the module export", async (t) => {
+  const { cfg, db } = fixture(t);
+  fs.writeFileSync(path.join(cfg.waitFunctionsDir, "flip.js"), `
+export const runId = "run-static01";
+export async function check({ state }) {
+  if (state === null) return { fire: false, state: { n: 0 } };
+  return { fire: true, runId: "run-result01", context: "x", state: { n: 1 } };
+}
+`);
+
+  await runWaitFunctions({ cfg, db, invoke: true });
+  await runWaitFunctions({ cfg, db, invoke: true });
+  assert.equal(peekNext(db)?.runId, "run-result01");
 });
 
 test("check-only persists state but never enqueues", async (t) => {

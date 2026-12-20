@@ -52,11 +52,14 @@ both indexes are deliberately separate from v1's `ai-tasks.md` and
 `src/dude2/wait-runner.js` checks user-authored modules in
 `$DUDE2_CONFIG_DIR/wait-functions.d/` every 15 minutes (`DUDE2_WAIT_INTERVAL_MS`).
 a fired function calls `enqueue()` — it never spawns an agent directly — so the
-run gets a normal runId, workspace, pi session, queue row, thread and logs. the
-queue row is the source of truth for completion: a clean `exited 0` re-baselines
-the function state (and consumes a one-shot), while failure keeps the pre-fire
-state so the event retries. returning `sessionFile` from `check()` adds
-`--resume-session` so the new run continues an existing pi session. state and
+run gets a workspace, pi session, queue row, thread and logs. a wait function
+that belongs to a run (returns/exports `runId`, or returns a `sessionFile` under
+that run's session dir) makes the fired run reuse that id; otherwise it gets a
+fresh runId. the queue row is the source of truth for completion: a clean
+`exited 0` re-baselines the function state (and consumes a one-shot), while
+failure keeps the pre-fire state so the event retries. returning `sessionFile`
+from `check()` adds `--resume-session` so the new run continues an existing pi
+session. state and
 drop dir are in `PATH_SPECS` (`DUDE2_WAIT_STATE_FILE`, `DUDE2_WAIT_FUNCTIONS_DIR`).
 the `wait-functions` skill is in the always-on skill list.
 

@@ -332,10 +332,10 @@ export function findResumeForSession(db, sessionFile) {
  * keeps the queue id (and its channel/thread) but refreshes the prompt/args
  * for the newest interruption.  * db
 */
-export function refreshResumeEntry(db, id, { context, args, channelId = null }) {
+export function refreshResumeEntry(db, id, { context, args, channelId = null, runId = null }) {
   db.prepare(
-    "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = NULL, retry_count = 0 WHERE id = ?",
-  ).run(context ?? null, JSON.stringify(args ?? []), channelId, id);
+    "UPDATE queue SET status = 'pending', claimed_at = NULL, context = ?, args = ?, channel_id = COALESCE(?, channel_id), run_id = COALESCE(?, run_id), retry_count = 0 WHERE id = ?",
+  ).run(context ?? null, JSON.stringify(args ?? []), channelId, runId, id);
 }
 
 /** persist the spawned runId onto its queue row (survives restarts).  * db

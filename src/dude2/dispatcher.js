@@ -160,6 +160,7 @@ export function recoverInterrupted({ config, db, log }) {
             context,
             args,
             channelId: bc.channelId || null,
+            runId: bc.runId || null,
           });
           log("dispatcher", `interrupted-run recovery: reusing resume #${existing.id} for session killed ${bc.ts}`);
         }
@@ -170,6 +171,9 @@ export function recoverInterrupted({ config, db, log }) {
           context,
           args,
           channelId: bc.channelId || null,
+          // resume the same run, not a fresh id: the session dir, thread and
+          // reviewer lineage should all keep pointing at the interrupted run.
+          ...(bc.runId ? { runId: bc.runId } : {}),
           trigger: "resume after interrupted run",
           // per-session key: a new interruption must not be deduped against
           // an older pending resume for a different session.

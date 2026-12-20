@@ -297,6 +297,7 @@ function handleInterruptSignal(sig) {
           ts: bc.ts,
           sessionFile: bc.sessionFile,
           purpose: bc.purpose,
+          runId: bc.runId,
         });
         log(`interrupt: wrote resume one-shot ${f}`);
       } catch (e) {

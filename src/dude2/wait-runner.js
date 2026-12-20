@@ -8,10 +8,11 @@
  *   async check({ state }) -> { fire, context?, state?, sessionFile? }
  *
  * the runner checks every function periodically (the dispatcher owns the
- * timer). when one fires, the run is ENQUEUED, so it gets the same runId,
- * workspace, pi session dir, queue row, thread, and logging as any other run.
- * passing `sessionFile` resumes that existing pi session while still creating
- * a fresh run around it.
+ * timer). when one fires, the run is ENQUEUED, so it gets a workspace, pi
+ * session dir, queue row, thread, and logging like any other run. if the
+ * wait function belongs to a run (it returns `runId`, exports `runId`, or
+ * returns a `sessionFile` under that run's session dir), the fired run
+ * reuses that run id instead of minting a new one.
  *
  * state is persisted in `$DUDE2_CONFIG_DIR/wait-state.json`. a fired function's
  * state is rewound to its pre-fire value until the queue entry completes; the
@@ -33,6 +34,7 @@ const RUNNER_KEY = "_runner";
  * @property {string|Record<string, unknown>|unknown[]|null} [context]
  * @property {unknown} [state]
  * @property {string|null} [sessionFile]
+ * @property {string|null} [runId]
  */
 
 /**
@@ -41,6 +43,7 @@ const RUNNER_KEY = "_runner";
  * @property {string|null} purpose
  * @property {boolean} oneshot
  * @property {string[]} args
+ * @property {string|null} runId
  */
 
 /**
@@ -56,6 +59,7 @@ const RUNNER_KEY = "_runner";
  * @property {boolean} [skippedPending]
  * @property {string} [error]
  * @property {number} [queueId]
+ * @property {string} [runId]
  * @property {boolean} [deduped]
  */
 
@@ -156,14 +160,43 @@ export async function loadWaitFunction(name, dir = defaultFunctionsDir()) {
     purpose: mod.purpose !== undefined ? mod.purpose : name,
     oneshot: mod.oneshot === true,
     args: Array.isArray(mod.args) ? mod.args.map(String) : [],
+    runId: normalizeRunId(mod.runId),
   };
+}
+
+/**
+ * a run id is a directory name (`$DUDE2_SESSION_DIR/<runId>/`) and can come
+ * from user-authored wait modules, so reject anything that could escape it.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+export function normalizeRunId(value) {
+  const id = typeof value === "string" ? value.trim() : "";
+  return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) ? id : null;
+}
+
+/**
+ * infer the run a session file belongs to from its path under the configured
+ * session dir. a wait function that resumes `.../sessions/<runId>/x.jsonl`
+ * is, by construction, continuing that run.
+ * @param {import('../types.js').DudeConfig} cfg
+ * @param {string|null} sessionFile
+ * @returns {string|null}
+ */
+export function runIdFromSessionFile(cfg, sessionFile) {
+  if (!sessionFile) return null;
+  const root = path.resolve(cfg.sessionDir);
+  const rel = path.relative(root, path.resolve(sessionFile));
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  const [dir] = rel.split(path.sep);
+  return normalizeRunId(dir);
 }
 
 /**
  * run one check and persist its returned state. does not enqueue anything.
  * @param {string} name
  * @param {{dir?: string, stateFile?: string}} [opts]
- * @returns {Promise<{fired: boolean, context: string|null, sessionFile: string|null, module: WaitFunctionModule}>}
+ * @returns {Promise<{fired: boolean, context: string|null, sessionFile: string|null, runId: string|null, module: WaitFunctionModule}>}
  */
 export async function runWaitFunction(name, { dir = defaultFunctionsDir(), stateFile = defaultStateFile() } = {}) {
   const state = loadState(stateFile);
@@ -183,6 +216,7 @@ export async function runWaitFunction(name, { dir = defaultFunctionsDir(), state
     fired: result.fire === true,
     context: normalizeContext(result.context),
     sessionFile: typeof result.sessionFile === "string" ? result.sessionFile : null,
+    runId: normalizeRunId(result.runId),
     module,
   };
 }
@@ -245,6 +279,7 @@ export function consumeOneShot(name, { dir = defaultFunctionsDir(), stateFile = 
  * @property {number} queueId
  * @property {unknown} priorState
  * @property {boolean} oneshot
+ * @property {string|null} runId
  * @property {string} firedAt
  */
 
@@ -369,6 +404,10 @@ export async function runWaitFunctions({
     if (outcome.fired && invoke) {
       const args = [...outcome.module.args];
       if (outcome.sessionFile) args.push("--resume-session", outcome.sessionFile);
+      // a wait function created by a run continues that run: reuse its id so
+      // the queue row, session dir, thread and reviewer lineage all agree.
+      const runId = outcome.runId || outcome.module.runId ||
+        runIdFromSessionFile(cfg, outcome.sessionFile);
       const queued = enqueueImpl(db, {
         source: "wait-runner",
         type: outcome.module.purpose ? "purpose" : "prompt",
@@ -376,6 +415,7 @@ export async function runWaitFunctions({
         trigger: `wait function ${name} fired`,
         dedupeKey: `wait-runner:${name}`,
         args,
+        ...(runId ? { runId } : {}),
       });
       // the queue now owns the event; keep the old state until it completes
       restoreWaitFunctionState(name, priorState, { stateFile });
@@ -385,13 +425,15 @@ export async function runWaitFunctions({
         queueId: queued.id,
         priorState,
         oneshot: outcome.module.oneshot,
+        runId: runId || null,
         firedAt: new Date().toISOString(),
       };
       next[RUNNER_KEY] = pending;
       saveState(stateFile, next);
       result.queueId = queued.id;
+      if (runId) result.runId = runId;
       result.deduped = queued.deduped === true;
-      log(`[wait] ${name}: FIRED -> queue #${queued.id}${queued.deduped ? " (deduped)" : ""}`);
+      log(`[wait] ${name}: FIRED -> queue #${queued.id}${runId ? ` run ${runId}` : ""}${queued.deduped ? " (deduped)" : ""}`);
     }
     results.push(result);
   }

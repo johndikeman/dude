@@ -10,9 +10,10 @@ future run to be triggered by an outside event (a PR update, a deploy, a file
 change, a cron job) without burning tokens on empty scheduled cycles.
 
 dude2 runs wait functions inside the dispatcher. when one fires, the run is
-enqueued like any other dude2 input: it gets a real runId, workspace slot, pi
-session dir, queue row, discord thread, logging and lock. it is not a separate
-child process bolted onto a timer.
+enqueued like any other dude2 input: it gets a workspace slot, pi session dir,
+queue row, discord thread, logging and lock. it is not a separate child process
+bolted onto a timer. if the wait belongs to an existing run, the fired run
+reuses that runId instead of minting a new one.
 
 ## where things live
 
@@ -44,15 +45,22 @@ export const oneshot = true;
 // optional. extra CLI flags appended to the run.
 export const args = [];
 
+// optional. if this wait was created by a run, name that run here (use the
+// literal id, not process.env at check time). the fired run reuses it.
+export const runId = "run-abc12345";
+
 // state is whatever you returned as `state` last tick, or null on first run.
 export async function check({ state }) {
   return {
     fire: true,                         // enqueue a run now?
     context: "why you were woken",      // string, object of key: value, or array
     state: "anything-json-able",        // cached for the next tick
-    // optional: resume this existing pi session (absolute path). the run
-    // still gets its own new runId/queue row, but opens that transcript.
+    // optional: resume this existing pi session (absolute path). a path under
+    // sessions/<runId>/ automatically makes the fired run share that runId.
     sessionFile: "/home/ubuntu/.config/dude2/sessions/run-abc/....jsonl",
+    // optional. same effect as the module export; useful when a check decides
+    // which run it belongs to dynamically. wins over the module export.
+    runId: "run-abc12345",
   };
 }
 ```
@@ -77,15 +85,17 @@ rules:
 the wait runner never spawns the agent itself. it calls `enqueue()` and the
 dispatcher's normal path takes over:
 
-- a new runId is created (unless the queue entry already has one), a workspace
-  slot is reserved, and the pi session is created under
-  `$DUDE2_SESSION_DIR/<runId>/`.
+- the fired run reuses the wait function's run id when it has one (returned
+  `runId`, exported `runId`, or inferred from a `sessionFile` under
+  `$DUDE2_SESSION_DIR/<runId>/`). otherwise a new runId is created. a workspace
+  slot is reserved and the pi session stays under `$DUDE2_SESSION_DIR/<runId>/`.
 - the queue row persists the runId and channel/thread, so a reply in the run's
   thread re-prompts the same pi session after a restart.
 - logs, registry entries, replies and presence are the same as any other run.
-- return `sessionFile` from `check()` if the new run should resume an existing
-  pi session. the runner adds `--resume-session <file>` to the queue args, so
-  the new run keeps the old transcript while still being a first-class new run.
+- return `sessionFile` from `check()` if the run should resume an existing pi
+  session. the runner adds `--resume-session <file>` to the queue args. if the
+  file lives under a run's session dir, the fired run also shares that run's
+  id, so the queue row, thread, reviewer lineage and session all agree.
 - if the run is killed before it finishes, dispatch recovery still uses the
   normal interrupted breadcrumb/session machinery. do not build a second resume
   path inside a wait function.
@@ -183,7 +193,9 @@ export async function check({ state }) {
 
 if a future run should continue this exact conversation, pass this session file
 back from `check()`. find it from the run's env or use the newest jsonl under
-`$DUDE2_SESSION_DIR/<your runId>/`.
+`$DUDE2_SESSION_DIR/<your runId>/`. the fired run then shares your runId too.
+if you want the link but not a transcript resume, export the literal
+`runId = "run-..."` from the wait function instead.
 
 ## gotchas
 
