@@ -22,6 +22,10 @@ let
     url = "https://github.com/johndikeman/dude/releases/download/${prebuilt.tag}/dude2-desktop-arx";
     hash = prebuilt.hash;
     name = "dude2-desktop-arx";
+    # fetchurl defaults to mode 0444, and buildEnv only links *executable*
+    # files from a package's bin/ into the profile. without this the release
+    # asset is silently dropped from PATH and `dude2-desktop` looks uninstalled.
+    executable = true;
   };
 
   # keep evaluation working before CI has published a binary: instead of
