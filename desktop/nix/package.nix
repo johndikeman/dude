@@ -19,6 +19,7 @@
   gtk3,
   libsoup_3,
   openssl,
+  cacert,
   nodejs_24,
   mesa,
   fontconfig,
@@ -39,9 +40,18 @@ rustPlatform.buildRustPackage {
     cp desktop/src-tauri/tauri.conf.json desktop/src-tauri/tauri.conf.json.bak
   '';
   nativeBuildInputs = [ pkg-config wrapGAppsHook4 nodejs_24 ];
-  buildInputs = [ webkitgtk_4_1 gtk3 libsoup_3 openssl ]
+  buildInputs = [ webkitgtk_4_1 gtk3 libsoup_3 openssl cacert ]
     ++ lib.optionals selfContainedGraphics [ mesa fontconfig ];
-  preFixup = lib.optionalString selfContainedGraphics ''
+  preFixup = ''
+    # the arx is built on ubuntu, where openssl defaults to
+    # /etc/ssl/certs/ca-certificates.crt. nixos uses ca-bundle.crt, and the
+    # host /etc symlink points into the *host* store, which arx's chroot hides.
+    # ship cacert in the bundle and point openssl at that immutable copy.
+    gappsWrapperArgs+=(
+      --set SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
+      --set NIX_SSL_CERT_FILE "${cacert}/etc/ssl/certs/ca-bundle.crt"
+    )
+  '' + lib.optionalString selfContainedGraphics ''
     gappsWrapperArgs+=(
       --set FONTCONFIG_FILE "${fontconfig.out}/etc/fonts/fonts.conf"
       --set FONTCONFIG_PATH "${fontconfig.out}/etc/fonts"
