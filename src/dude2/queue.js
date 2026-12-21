@@ -306,6 +306,31 @@ export function latestRunForChannel(db, channelId) {
   return row ? /** @type {{run_id:string}} */ (row).run_id : null;
 }
 
+/** mark `running` queue rows failed when their run is no longer live at
+ * dispatcher startup. without this, a cgroup SIGTERM leaves orphaned rows
+ * stuck in `running` forever (the incident on 2026-12-21: queue #278 was
+ * still "running" hours after its gambling run was killed). rows whose
+ * run id is in `liveRunIds` are adopted and left alone.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {string[]} liveRunIds
+ * @param {{result?:string, excludeTriggers?:string[]}} [opts]
+ * @returns {number} number of rows failed
+ */
+export function failOrphanedRunning(db, liveRunIds = [], { result = "orphaned: run no longer live (dispatcher restart)", excludeTriggers = [] } = {}) {
+  const live = new Set(liveRunIds.filter(Boolean));
+  const excluded = new Set(excludeTriggers);
+  const rows = db.prepare("SELECT id, run_id, trigger_text FROM queue WHERE status = 'running'").all();
+  let count = 0;
+  for (const row of rows) {
+    if (excluded.has(row.trigger_text == null ? null : String(row.trigger_text))) continue;
+    const runId = row.run_id == null ? null : String(row.run_id);
+    if (runId && live.has(runId)) continue;
+    fail(db, Number(row.id), result);
+    count++;
+  }
+  return count;
+}
+
 /**
  * find an in-flight resume entry for a session. an interrupted run can be
  * SIGTERM'd more than once during a multi-phase service restart: the first

@@ -9,7 +9,9 @@ import path from "path";
 import {
   writeBreadcrumb,
   readBreadcrumb,
+  readBreadcrumbs,
   clearBreadcrumb,
+  clearBreadcrumbEntry,
   writeResumeOneShot,
   buildResumePrompt,
   RESUME_ONESHOT_NAME,
@@ -34,6 +36,26 @@ test("breadcrumb: write + read round trip, clear, TTL expiry", () => {
   assert.equal(readBreadcrumb({ configDir: cfg }), null);
   // clear is idempotent
   assert.doesNotThrow(() => clearBreadcrumb(cfg));
+});
+
+test("breadcrumb: simultaneous runs get independent per-run files", () => {
+  const cfg = tmpDir();
+  const a = writeBreadcrumb({
+    reason: "SIGTERM", sessionFile: "/tmp/sess/a.jsonl", runId: "run-aaaa", configDir: cfg,
+  });
+  const b = writeBreadcrumb({
+    reason: "SIGTERM", sessionFile: "/tmp/sess/b.jsonl", runId: "run-bbbb", configDir: cfg,
+  });
+  // both survive, even though they were written back-to-back
+  const all = readBreadcrumbs({ configDir: cfg });
+  assert.deepEqual(new Set(all.map((x) => x.runId)), new Set(["run-aaaa", "run-bbbb"]));
+
+  // consuming one leaves the other in place
+  clearBreadcrumbEntry(cfg, a);
+  const left = readBreadcrumbs({ configDir: cfg });
+  assert.equal(left.length, 1);
+  assert.equal(left[0].runId, "run-bbbb");
+  assert.equal(left[0].sessionFile, b.sessionFile);
 });
 
 test("resume oneshot: fixed name, embeds breadcrumb path of current config dir", () => {

@@ -64,8 +64,9 @@ import { buildAgentPrompt, triggerFromEnv } from "./agent-prompt.js";
 import { persistSystemPrompt } from "./system-prompt-record.js";
 import {
   writeBreadcrumb,
-  readBreadcrumb,
+  readBreadcrumbs,
   clearBreadcrumb,
+  clearBreadcrumbEntry,
   writeResumeOneShot,
   planResume,
   buildResumePrompt,
@@ -647,9 +648,10 @@ async function runCycle(message = null, sessionFileToResume = null) {
   // session, but as ordinary continuation: no breadcrumb handling and no
   // "interrupted" recovery prompt.
   const interruptedFlag = process.argv.includes("--resume-interrupted");
+  const breadcrumbs = interruptedFlag ? readBreadcrumbs({ configDir: paths.configDir }) : [];
   const resumePlan = planResume({
     argv: process.argv,
-    breadcrumb: interruptedFlag ? readBreadcrumb({ configDir: paths.configDir }) : null,
+    breadcrumb: breadcrumbs[0] || null,
   });
   let resumeInfo = null;
   if (resumePlan.wanted) {
@@ -670,7 +672,15 @@ async function runCycle(message = null, sessionFileToResume = null) {
           : "runCycle: --resume-session set but session file missing; running normally",
       );
     }
-    if (resumePlan.consumeBreadcrumb) clearBreadcrumb(paths.configDir);
+    if (resumePlan.consumeBreadcrumb) {
+      // consume only the breadcrumb this run opened; another killed run may
+      // still be waiting in the same directory for its own resume.
+      const used = breadcrumbs.find(/**
+       */
+      (b) => resumePlan.target && b.sessionFile === resumePlan.target.sessionFile) || breadcrumbs[0];
+      if (used) clearBreadcrumbEntry(paths.configDir, used);
+      else clearBreadcrumb(paths.configDir);
+    }
   }
 
   // purpose support: dude-agent --once --purpose <name> [--context "..."]
