@@ -78,3 +78,36 @@ body { overflow: hidden; }
 #conversation-form { display: flex; gap: 10px; padding: 12px 18px 16px; border-top: 1px solid #1d2531; }
 #conversation-form input { flex: 1; background: var(--panel); color: var(--ink); border: 1px solid #263041; border-radius: 12px; padding: 9px 12px; }
 .session-card { cursor: pointer; }
+
+/* boot status: visible until app.js marks the shell ready, or shows the error */
+#boot-status {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--ink);
+  transition: opacity 160ms ease;
+}
+#boot-status strong { color: var(--accent); letter-spacing: 0.08em; }
+#boot-status span { color: var(--muted); font-size: 13px; }
+#boot-status pre {
+  display: none;
+  max-width: min(760px, 90vw);
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: #ffb4b4;
+  background: #1a1114;
+  border: 1px solid #4a2529;
+  border-radius: 12px;
+  padding: 12px;
+}
+#boot-status[data-state="error"] pre { display: block; }
+#boot-status[data-state="error"] span { color: #ff9b9b; }
+body[data-dude2-booted="1"] #boot-status { opacity: 0; visibility: hidden; pointer-events: none; }

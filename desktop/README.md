@@ -38,6 +38,28 @@ unsigned debug apks are fine for personal sideloading.
 - token: optional bearer file shared by reviewer and bridge
   (`DUDE2_DESKTOP_BRIDGE_TOKEN_FILE`). tokens stay on the vps.
 
+## logging / blank window
+
+the shell logs every startup step to stderr and to a file:
+
+```sh
+tail -f ~/.local/state/dude2-desktop/desktop.log
+# override / disable: DUDE2_DESKTOP_LOG=/tmp/dude.log dude2-desktop
+#                     DUDE2_DESKTOP_LOG=stderr dude2-desktop --verbose
+```
+
+what the log tells you:
+
+- `startup` + `config` lines: binary started, config path and endpoints loaded
+- `webview ... building main window` but no `page load started`: webkit/GTK or
+  graphics setup failed before the page was requested
+- `page load started` but no `page load finished`: asset/module loading is stuck
+- `boot ...` lines from `boot.js`/`app.js`: page scripts run; `ui booted` means
+  the shell rendered. if boot fails, the window shows a red error overlay and
+  the stack is in the log.
+- `--verbose` includes debug lines; `desktop_log` also forwards browser console
+  errors and unhandled promise rejections into the same file.
+
 ## tests
 
 ```sh

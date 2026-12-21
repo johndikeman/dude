@@ -104,6 +104,13 @@ pub fn config(state: State<'_, AppState>) -> Value {
     state.config.clone()
 }
 
+/// webview-side logging. the ui sends boot steps, console errors, and
+/// unhandled rejections here so they land in the same file as rust startup.
+#[tauri::command]
+pub fn desktop_log(level: String, target: String, message: String) {
+    crate::logging::log_message(&level, &target, &message);
+}
+
 async fn health_for(state: &AppState) -> Result<Value, String> {
     let reviewer_base = reviewer_base(&state.config)?;
     let overview = api_url(&reviewer_base, &["api", "overview"], &[])?;
