@@ -10,6 +10,9 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const THREAD_HISTORY_LIMIT = 50;
+// gambling button interactions are handled by a loopback service; forwarding
+// avoids a second gateway login for the same bot token.
+const GAMBLE_INTERACTION_URL = process.env.DUDE2_GAMBLE_INTERACTION_URL || "http://127.0.0.1:4789/interactions";
 const THREAD_CONTENT_MAX_CHARS = 12_000;
 const THREAD_FETCH_TIMEOUT_MS = 5_000;
 
@@ -64,6 +67,34 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
 
   /** @type {{channelId: string, content: string, messageId: string}[]} */
   const messages = [];
+  client.on("interactionCreate", /**
+   */
+  async (interaction) => {
+    try {
+      if (!interaction.isButton()) return;
+      const customId = interaction.customId ?? "";
+      if (!customId.startsWith("gamble:")) return;
+      const res = await fetch(GAMBLE_INTERACTION_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          customId,
+          userId: interaction.user?.id,
+          messageId: interaction.message?.id,
+          channelId: interaction.channelId,
+          interactionId: interaction.id,
+          token: interaction.token,
+        }),
+      });
+      if (!res.ok) throw new Error(`http ${res.status}`);
+    } catch (err) {
+      console.error(`[gateway] gambling interaction forward failed: ${err.message}`);
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({ content: "gambling service isn't running right now.", flags: 64 }).catch(() => {});
+      }
+    }
+  });
+
   client.on("messageCreate", /**
    */
   async (message) => {
