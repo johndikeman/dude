@@ -95,7 +95,10 @@ read-only extra roots. v1 import is ON by default (labeled `v1` in the UI) for
 `~/.config/dude/sessions`; set the env var empty to disable it.
 
 review metadata: whole-session 1-10 + notes + "mark reviewed" is separate from
-per-item (turn/tool call) annotations. the SPA is vertical snap cards with
+per-item (turn/tool call) annotations. the list has a `compare` model picker
+that re-prices each session's token mix against a static snapshot of top-tier
+openrouter rates (`reviewer/pricing.js`); the session view breaks out all of
+them. missing cache rates fall back to the input rate, so estimates err high. the SPA is vertical snap cards with
 swipe-right annotation, keyboard fallbacks, and a GSAP juice pass that honors
 `prefers-reduced-motion` / `?juice=off` (vendored locally, no CDN/npm).
 

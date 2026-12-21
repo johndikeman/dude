@@ -16,6 +16,7 @@ import {
   versionTimeline,
   filterByHash,
 } from "./shared.js";
+import { COMPARISON_MODELS, comparisonModel, estimateCost, estimatesForSession } from "./pricing.js";
 import {
   initJuice,
   onListReveal,
@@ -69,6 +70,7 @@ const state = {
   drawerDirection: "left",
   drawerRating: null,
   drawerTags: new Set(),
+  compareModelId: localStorage.getItem("compare_model") ?? COMPARISON_MODELS[0]?.id ?? null,
   token: localStorage.getItem("review_token") ?? null,
 };
 
@@ -124,6 +126,58 @@ function chip(text, cls = "") {
   return `<span class="chip ${cls}">${escapeHtml(text)}</span>`;
 }
 
+function compareEstimate(session) {
+  const model = comparisonModel(state.compareModelId);
+  if (!model) return null;
+  return { model, costUsd: estimateCost(session, model) };
+}
+
+function renderCompareOptions() {
+  const sel = $("compare-model");
+  if (!sel) return;
+  sel.innerHTML = COMPARISON_MODELS.map(
+    (m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.shortName)}</option>`,
+  ).join("");
+  if (!comparisonModel(state.compareModelId)) state.compareModelId = COMPARISON_MODELS[0]?.id ?? null;
+  if (state.compareModelId) sel.value = state.compareModelId;
+}
+
+function compareCostText(session) {
+  const est = compareEstimate(session);
+  return est ? `~${formatUsd(est.costUsd)} on ${est.model.shortName}` : "";
+}
+
+function costCompareHtml(session) {
+  const actual = Number(session.costUsd) || 0;
+  const estimates = estimatesForSession(session);
+  const rows = estimates
+    .map((est) => {
+      const delta = actual > 0 ? est.costUsd / actual : null;
+      const diff =
+        delta == null
+          ? ""
+          : delta >= 1
+            ? `${delta.toFixed(1)}× actual`
+            : `${(delta * 100).toFixed(0)}% of actual`;
+      return `<div class="compare-row">
+        <span class="compare-name">${escapeHtml(est.name)}</span>
+        <span class="compare-price">~${escapeHtml(formatUsd(est.costUsd))}</span>
+        <span class="compare-diff muted">${escapeHtml(diff)}</span>
+      </div>`;
+    })
+    .join("");
+  return `<details class="cost-compare">
+    <summary>what if this ran on a top-tier model?</summary>
+    <p class="muted compare-basis">same token mix: ${escapeHtml(String(session.inputTokens ?? 0))} in · ${escapeHtml(
+      String(session.outputTokens ?? 0),
+    )} out · ${escapeHtml(String(session.cacheReadTokens ?? 0))} cache read · ${escapeHtml(
+      String(session.cacheWriteTokens ?? 0),
+    )} cache write. actual ${escapeHtml(formatUsd(actual))}.</p>
+    ${rows}
+    <p class="muted compare-note">estimates use openrouter's published per-million rates (snapshot 2026-12-21), not your invoice.</p>
+  </details>`;
+}
+
 function rowFor(session, isChild = false) {
   const rating = session.rating != null ? chip(`${session.rating}/10`, "rating") : "";
   const unreviewed = session.reviewed ? "" : chip("needs review", "unreviewed");
@@ -140,6 +194,7 @@ function rowFor(session, isChild = false) {
       )}${versionExtra}</span>`
     : "";
   const model = session.models?.[0] ?? "unknown";
+  const compare = compareCostText(session);
   const name = session.runId || session.sessionId;
   const when = formatCentralDateTime(session.startedAt);
   const progress = session.progress ?? { total: session.itemCount ?? 0 };
@@ -149,7 +204,9 @@ function rowFor(session, isChild = false) {
       <div class="session-name">${escapeHtml(name)}</div>
       <div class="session-badge">${v1}${rating}${unreviewed}</div>
       <div class="session-meta">
-        ${when ? chip(when, "when") : ""} ${version} ${chip(model)} ${chip(formatUsd(session.costUsd))} ${chip(formatDuration(
+        ${when ? chip(when, "when") : ""} ${version} ${chip(model)} ${chip(formatUsd(session.costUsd))} ${
+          compare ? chip(compare, "estimate") : ""
+        } ${chip(formatDuration(
           Date.parse(session.endedAt ?? 0) - Date.parse(session.startedAt ?? 0) || 0,
         ))}
         ${session.turns} turns · ${session.toolCalls} tools${session.errors ? ` · ${session.errors} errors` : ""}
@@ -222,9 +279,17 @@ function hasActiveFilters() {
 
 function updateStatsLine() {
   const st = state.stats;
-  $("stats-line").textContent = st
-    ? `${st.sessions} sessions · ${formatUsd(st.costUsd)} · ${st.needsReview} need review`
-    : "";
+  if (!st) {
+    $("stats-line").textContent = "";
+    return;
+  }
+  const model = comparisonModel(state.compareModelId);
+  const compareTotal = model
+    ? state.sessions.reduce((sum, session) => sum + estimateCost(session, model), 0)
+    : 0;
+  $("stats-line").textContent = `${st.sessions} sessions · ${formatUsd(st.costUsd)} · ${
+    st.needsReview
+  } need review${model && compareTotal > 0 ? ` · ~${formatUsd(compareTotal)} on ${model.shortName}` : ""}`;
 }
 
 /** append streamed rows directly, so the first batch paints without waiting. */
@@ -233,6 +298,7 @@ function appendStreamRows(rows) {
   const list = $("session-list");
   list.insertAdjacentHTML("beforeend", rows.map((r) => rowFor(r.session, r.depth > 0)).join(""));
   onListReveal([...list.querySelectorAll(".session-row")].slice(-rows.length));
+  updateStatsLine();
 }
 
 function renderList() {
@@ -689,6 +755,13 @@ async function saveDrawer() {
   }
 }
 
+function renderCompareCost(session) {
+  const header = $("compare-cost");
+  if (header) header.textContent = compareCostText(session);
+  const panel = $("cost-compare");
+  if (panel) panel.innerHTML = costCompareHtml(session);
+}
+
 async function openSession(sessionId) {
   const { session, items } = await api(`/api/sessions/${encodeURIComponent(sessionId)}`);
   const resume = resumeIndex(items, session.progress);
@@ -703,6 +776,7 @@ async function openSession(sessionId) {
   const when = formatCentralDateTime(session.startedAt);
   $("session-sub").textContent = `${when ? `${when} · ` : ""}${session.models?.[0] ?? "unknown"}${session.source === "v1" ? " · v1" : ""}${versionBits ? ` · ${versionBits}` : ""}`;
   $("accumulated-cost").textContent = formatUsd(0);
+  renderCompareCost(session);
   renderSessionRating();
   renderCards({ scroll: false });
   if (items.length) $("card-index").textContent = `${resume + 1} / ${items.length}`;
@@ -923,6 +997,12 @@ function wireGestures() {
 
 function wireChrome() {
   $("back-button").addEventListener("click", backToList);
+  $("compare-model").addEventListener("change", (e) => {
+    state.compareModelId = eventTarget(e).value;
+    localStorage.setItem("compare_model", state.compareModelId);
+    updateStatsLine();
+    renderList();
+  });
   $("session-search").addEventListener("input", renderList);
   $("needs-review").addEventListener("change", renderList);
   $("hash-filter").addEventListener("input", renderList);
@@ -948,6 +1028,7 @@ function wireChrome() {
 }
 
 initJuice();
+renderCompareOptions();
 wireChrome();
 wireGestures();
 window.addEventListener("pagehide", () => flushProgress());

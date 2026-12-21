@@ -265,10 +265,12 @@ export function fullItem(item, limit = FULL_LIMIT) {
  */
 function serveStatic(req, res, urlPath, fsMod) {
   const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-  // shared.js is the one module shared verbatim with node; serve it from the
-  // module dir instead of duplicating it into public/.
-  const full = rel === "shared.js" ? path.join(MODULE_DIR, "shared.js") : path.resolve(PUBLIC_DIR, rel);
-  if (rel !== "shared.js" && !full.startsWith(PUBLIC_DIR + path.sep)) return json(res, 404, { error: "not found" });
+  // shared.js and pricing.js are shared verbatim with node; serve them from the
+  // module dir instead of duplicating them into public/.
+  const moduleFiles = new Set(["shared.js", "pricing.js"]);
+  const fromModule = moduleFiles.has(rel);
+  const full = fromModule ? path.join(MODULE_DIR, rel) : path.resolve(PUBLIC_DIR, rel);
+  if (!fromModule && !full.startsWith(PUBLIC_DIR + path.sep)) return json(res, 404, { error: "not found" });
   let data;
   try {
     data = fsMod.readFileSync(full);

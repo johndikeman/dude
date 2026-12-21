@@ -276,6 +276,9 @@ test("GET / has required DOM ids, local scripts only, vendored gsap, < 250 KB", 
   assert.match(juice, /annotationSheetOffset/);
   const sharedjs = await (await h.req("/shared.js")).text();
   assert.match(sharedjs, /annotationSheetOffset/);
+  const pricingjs = await (await h.req("/pricing.js")).text();
+  assert.match(pricingjs, /COMPARISON_MODELS/);
+  assert.match(pricingjs, /estimateCost/);
   const css = await (await h.req("/style.css")).text();
   // horizontal swipes must stay ours; without this mobile browsers eat them
   assert.match(css, /#card-track[^}]*touch-action:\s*pan-y/s);

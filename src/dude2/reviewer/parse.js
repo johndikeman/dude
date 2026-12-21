@@ -367,6 +367,8 @@ const addVersion = /**
   let costUsd = 0;
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
   let toolCalls = 0;
   let errors = 0;
   let turns = 0;
@@ -381,6 +383,9 @@ const addVersion = /**
       const t = tokensOf(msg);
       inputTokens += t.input;
       outputTokens += t.output;
+      const u = msg.usage ?? {};
+      cacheReadTokens += Number(u.cacheRead) || 0;
+      cacheWriteTokens += Number(u.cacheWrite) || 0;
       for (const part of msg.content ?? []) if (part?.type === "toolCall") toolCalls += 1;
     }
     if (kind === "toolResult" && entry.message?.isError) errors += 1;
@@ -404,6 +409,8 @@ const addVersion = /**
     costUsd,
     inputTokens,
     outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
     toolCalls,
     errors,
     turns,
