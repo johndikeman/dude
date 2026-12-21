@@ -65,6 +65,7 @@ import { runWaitFunctions } from "./wait-runner.js";
 import { LOCK_SKIPPED_EXIT_CODE } from "../agent-lock.js";
 import { reserveWorkspace, releaseWorkspace, reapWorkspaces } from "./workspaces.js";
 import { fileCutIn } from "./cut-in-extension.js";
+import { newestSessionFile } from "./desktop/quick.js";
 import {
   openLogIndex,
   appendEntry,
@@ -212,6 +213,7 @@ export function ingestDiscordMessage(db, {
   author = null,
   threadToRun = {},
   threadContent = null,
+  sessionFile = null,
 }) {
   const existingRun = threadToRun[channelId] ?? null;
   const context = [];
@@ -236,6 +238,11 @@ export function ingestDiscordMessage(db, {
     runId: existingRun,
     channelId,
     author,
+    // a follow-up in a finished run's thread continues that run's latest
+    // pi session instead of starting clean (2026-12-21 continuity bug).
+    ...(existingRun && sessionFile
+      ? { args: ["--resume-session", sessionFile] }
+      : {}),
     dedupeKey: dedupeKeyFor("discord", messageId),
   };
   return enqueue(db, entry);
@@ -270,11 +277,15 @@ export function routeDiscordMessage({ config, db, msg }) {
     return { cutIn: true, runId: existingRun, file };
   }
 
+  const sessionFile = existingRun && config.sessionDir
+    ? newestSessionFile(config.sessionDir, existingRun)
+    : null;
   return {
     cutIn: false,
     ...ingestDiscordMessage(db, {
       ...msg,
       threadToRun: existingRun ? { [msg.channelId]: existingRun } : {},
+      sessionFile,
     }),
   };
 }
