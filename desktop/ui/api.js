@@ -26,13 +26,13 @@ export async function health() {
 
 /**
  * POST /api/quick and yield NDJSON events. `endpoint` is the bridge base.
- * @param {{ endpoint: string, prompt: string, token?: string|null, signal?: AbortSignal }} args
+ * @param {{ endpoint: string, prompt: string, token?: string|null, signal?: AbortSignal, parentRunId?: string|null, resume?: boolean }} args
  */
-export async function* quickStream({ endpoint, prompt, token = null, signal = null }) {
+export async function* quickStream({ endpoint, prompt, token = null, signal = null, parentRunId = null, resume = false }) {
   const res = await fetch(`${endpoint.replace(/\/$/, "")}/api/quick`, {
     method: "POST",
     headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ prompt, ...(parentRunId ? { parentRunId } : {}), ...(resume ? { resume: true } : {}) }),
     signal,
   });
   if (!res.ok) throw new Error(`quick: ${res.status}`);

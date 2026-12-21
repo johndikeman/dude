@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { createBridge } from "../src/dude2/desktop/bridge.js";
 import { parseArgs } from "../src/dude2/desktop/cli.js";
-import { enqueueQuickRun, eventsForEntry } from "../src/dude2/desktop/quick.js";
+import { enqueueQuickRun, eventsForEntry, newestSessionFile } from "../src/dude2/desktop/quick.js";
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "dude2-bridge-"));
@@ -165,6 +165,13 @@ test("enqueueQuickRun and event mapping are pure seams", () => {
   const out = enqueueQuickRun({ enqueue: (i) => (seen.push(i), { id: 1 }), prompt: "test", runId: "run-x" });
   assert.equal(out.runId, "run-x");
   assert.equal(seen[0].source, "api");
+  // the dispatcher reads user text from context, not a prompt column.
+  assert.equal(seen[0].context, "test");
+  assert.deepEqual(seen[0].args, []);
+  const resumed = enqueueQuickRun({ enqueue: (i) => (seen.push(i), { id: 2 }), prompt: "again", runId: "run-y", args: ["--resume-session", "/tmp/s.jsonl"] });
+  assert.deepEqual(resumed.queue, { id: 2 });
+  assert.deepEqual(seen[1].args, ["--resume-session", "/tmp/s.jsonl"]);
+  assert.equal(seen[1].context, "again");
   assert.deepEqual(eventsForEntry({ type: "done" }), [{ type: "done" }]);
   assert.deepEqual(eventsForEntry({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "ok" }] } }), [{ type: "delta", text: "ok" }]);
 });
@@ -176,4 +183,66 @@ test("parseArgs handles modes, ports, env, and unknown flags", () => {
   assert.equal(parseArgs(["--port", "0"], {}).port, 0);
   assert.equal(parseArgs([], { DUDE2_DESKTOP_BRIDGE_PORT: "4799" }).port, 4799);
   assert.throws(() => parseArgs(["--wat"], {}), /unknown flag/);
+});
+
+test("POST /api/quick with parentRunId resumes that session and streams its file", async () => {
+  const dir = tmpdir();
+  const sessionDir = path.join(dir, "sessions");
+  // a parent run with an existing transcript.
+  const parentRun = "run-parent";
+  const parentDir = path.join(sessionDir, parentRun);
+  fs.mkdirSync(parentDir, { recursive: true });
+  const parentFile = path.join(parentDir, "s.jsonl");
+  fs.writeFileSync(parentFile, JSON.stringify({ type: "message", id: "old", message: { role: "assistant", content: [{ type: "text", text: "old " }] } }) + "\n");
+
+  const calls = [];
+  const sdk = {
+    calls,
+    enqueue(input) {
+      calls.push(input);
+      // a resumed run appends to the existing transcript file.
+      fs.appendFileSync(parentFile, JSON.stringify({ type: "message", id: "new", message: { role: "assistant", content: [{ type: "text", text: "follow-up answer" }] } }) + "\n");
+      fs.appendFileSync(parentFile, JSON.stringify({ type: "done" }) + "\n");
+      return { id: calls.length };
+    },
+    isRunDone: () => true,
+  };
+  const cfg = { configDir: dir, sessionDir, model: "m", desktopBridgePort: 0, desktopBridgeTokenFile: null };
+  const bridge = createBridge({ cfg, piSdk: sdk, probe: async () => ({ reviewer: true }) });
+  const addr = await bridge.listen("127.0.0.1", 0);
+  try {
+    const res = await fetch(`http://127.0.0.1:${addr.port}/api/quick`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt: "keep going", parentRunId: parentRun, resume: true }),
+    });
+    assert.equal(res.status, 200);
+    const events = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].args, ["--resume-session", parentFile]);
+    assert.equal(calls[0].parentRunId, null);
+    assert.equal(calls[0].context, "keep going");
+    const deltas = events.filter((e) => e.type === "delta").map((e) => e.text).join("");
+    assert.match(deltas, /follow-up answer/);
+    assert.equal(events.at(-1).type, "done");
+  } finally {
+    await bridge.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("newestSessionFile finds the most recently modified jsonl", () => {
+  const dir = tmpdir();
+  const runDir = path.join(dir, "run-1");
+  fs.mkdirSync(runDir, { recursive: true });
+  const older = path.join(runDir, "a.jsonl");
+  const newer = path.join(runDir, "b.jsonl");
+  fs.writeFileSync(older, "{}");
+  fs.writeFileSync(newer, "{}");
+  const now = Date.now() / 1000;
+  fs.utimesSync(older, now - 100, now - 100);
+  fs.utimesSync(newer, now, now);
+  assert.equal(newestSessionFile(dir, "run-1"), newer);
+  assert.equal(newestSessionFile(dir, "missing"), null);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

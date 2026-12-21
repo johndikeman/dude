@@ -7,16 +7,17 @@ export function openQuick(root) {
   root?.classList.remove("hidden");
 }
 
-export async function submitPrompt({ endpoint, prompt, output, token = null, enabled = true, onRun = null, onDone = null, signal = null }) {
+export async function submitPrompt({ endpoint, prompt, output, token = null, enabled = true, onRun = null, onDone = null, signal = null, parentRunId = null, resume = false }) {
   if (!prompt?.trim()) return null;
   if (output) output.textContent = "";
   let runId = null;
-  for await (const event of quickStream({ endpoint, prompt, token, signal })) {
+  for await (const event of quickStream({ endpoint, prompt, token, signal, parentRunId, resume })) {
     if (event.type === "run") {
       runId = event.runId;
       onRun?.(runId);
     } else if (event.type === "delta") {
       if (output) {
+        output.hidden = false;
         output.textContent += event.text;
         onQuickDelta(output, enabled);
       }

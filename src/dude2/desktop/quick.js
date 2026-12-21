@@ -13,20 +13,30 @@ import { newRunId } from "../registry.js";
  * tests inject a fake and assert the shape is a real prompt entry, not a
  * tool-less SDK call.
  *
- * @param {{ enqueue: (input: Record<string, unknown>) => unknown, prompt: string, context?: string|null, runId?: string, author?: string, parentRunId?: string|null }} args
+ * note: the dispatcher reads the user text from `context` (a queue entry has
+ * no separate prompt column). before 2026-12-21 this passed `prompt` only, so
+ * real quick runs were enqueued with an empty context and the agent had
+ * nothing to answer. `args` lets a follow-up resume the open session.
+ *
+ * @param {{ enqueue: (input: Record<string, unknown>) => unknown, prompt: string, context?: string|null, runId?: string, author?: string, parentRunId?: string|null, args?: string[] }} args
  * @returns {{ runId: string, queue: unknown }}
  */
-export function enqueueQuickRun({ enqueue, prompt, context = null, runId = newRunId(), author = "desktop", parentRunId = null }) {
+export function enqueueQuickRun({ enqueue, prompt, context = null, runId = newRunId(), author = "desktop", parentRunId = null, args = [] }) {
   if (typeof enqueue !== "function") throw new Error("enqueueQuickRun requires an enqueue function");
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("prompt is required");
+  const text = prompt.trim();
+  const extra = typeof context === "string" ? context.trim() : "";
   const queued = enqueue({
     source: "api",
     type: "prompt",
-    prompt: prompt.trim(),
-    context,
+    prompt: text,
+    // normaliseInput only persists `context`; the prompt must live there so
+    // the run actually receives it via --context.
+    context: extra ? `${extra}\n\n${text}` : text,
     runId,
     author,
     parentRunId,
+    args: Array.isArray(args) ? args : [],
   });
   return { runId, queue: queued };
 }
@@ -74,9 +84,31 @@ export function eventsForEntry(entry) {
   return [];
 }
 
-/** list *.jsonl files directly under sessions/<runId>/. */
-function runFiles(cfg, runId, fsMod) {
-  const dir = path.join(cfg.sessionDir, runId);
+/** newest *.jsonl directly under sessions/<runId>/, or null. */
+export function newestSessionFile(sessionDir, runId, fsMod = fs) {
+  if (!runId) return null;
+  const dir = path.join(sessionDir, runId);
+  let names = [];
+  try {
+    names = fsMod.readdirSync(dir);
+  } catch {
+    return null;
+  }
+  const files = names
+    .filter((/** @type {string} */ n) => n.endsWith(".jsonl"))
+    .map((/** @type {string} */ n) => path.join(dir, n))
+    .map((/** @type {string} */ f) => {
+      let mtimeMs = 0;
+      try { mtimeMs = fsMod.statSync(f).mtimeMs; } catch { /* race: ignore */ }
+      return { f, mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs || b.f.localeCompare(a.f));
+  return files[0]?.f ?? null;
+}
+
+/** list *.jsonl files directly under an optional explicit session dir. */
+function runFiles(cfg, runId, fsMod, dirOverride = null) {
+  const dir = dirOverride || path.join(cfg.sessionDir, runId);
   let names = [];
   try {
     names = fsMod.readdirSync(dir);
@@ -102,6 +134,7 @@ function runFiles(cfg, runId, fsMod) {
  *   signal?: AbortSignal|null,
  *   isDone?: (() => boolean|Promise<boolean>)|null,
  *   maxIdleMs?: number,
+ *   dir?: string|null,
  * }} args
  * @returns {Promise<{ aborted: boolean, idle: boolean }>}
  */
@@ -114,6 +147,7 @@ export async function tailRunStream({
   signal = null,
   isDone = null,
   maxIdleMs = 15 * 60 * 1000,
+  dir = null,
 }) {
   const offsets = new Map();
   const buffers = new Map();
@@ -122,7 +156,7 @@ export async function tailRunStream({
   let done = false;
 
   const readNew = () => {
-    for (const file of runFiles(cfg, runId, fsMod)) {
+    for (const file of runFiles(cfg, runId, fsMod, dir)) {
       let text = "";
       try {
         text = fsMod.readFileSync(file, "utf8");

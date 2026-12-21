@@ -3,6 +3,7 @@ import { reviewerCommand, health } from "./api.js";
 import { createCarousel, animated } from "./views/carousel.js";
 import { filterSessions, openSearch } from "./views/search.js";
 import { renderSessionPreview } from "./views/session.js";
+import { renderConversation, appendStream, resetStream } from "./views/conversation.js";
 import { renderRating, saveSessionRating } from "./views/annotate.js";
 import { submitPrompt, openFullUi } from "./views/quick.js";
 import { scatterQtLayer } from "./qt.js";
@@ -17,6 +18,8 @@ const $ = (id) => document.getElementById(id);
 const carousel = createCarousel({ root: $("carousel"), cards: $("cards"), onChange: (session) => {
   if (session) renderSessionPreview($("session-preview"), session);
 } });
+let currentSession = null;
+let followUpController = null;
 
 function initTheme() {
   document.documentElement.dataset.theme = cfg.theme ?? "midnight";
@@ -54,16 +57,108 @@ async function loadSessions() {
   }
 }
 
+async function openConversation(session) {
+  if (!session) return;
+  closeConversation();
+  currentSession = session;
+  const panel = $("conversation");
+  panel.classList.remove("hidden");
+  $("carousel").classList.add("blurred");
+  $("conversation-title").textContent = session.title || session.sessionId;
+  const status = $("conversation-status");
+  status.textContent = "loading…";
+  status.dataset.state = "";
+  $("conversation-items").innerHTML = "";
+  try {
+    const detail = await reviewerCommand("session_detail", { sessionId: session.sessionId });
+    renderConversation($("conversation-items"), detail);
+    status.textContent = `${(detail?.items ?? []).length} items`;
+    status.dataset.state = "online";
+  } catch (err) {
+    status.textContent = `failed · ${err?.message ?? err}`;
+    status.dataset.state = "offline";
+  }
+  $("conversation-input").focus();
+}
+
+function closeConversation() {
+  followUpController?.abort();
+  followUpController = null;
+  currentSession = null;
+  $("conversation")?.classList.add("hidden");
+  $("carousel")?.classList.remove("blurred");
+  resetStream($("conversation-stream"));
+}
+
+async function sendFollowUp(event) {
+  event.preventDefault();
+  const input = $("conversation-input");
+  const prompt = input.value;
+  if (!prompt.trim() || !currentSession) return;
+  input.value = "";
+  const bridge = cfg.bridgeUrl ?? "";
+  const stream = $("conversation-stream");
+  resetStream(stream);
+  if (!bridge) {
+    appendStream(stream, "[error] no bridge configured (set bridgeUrl in config.json)");
+    return;
+  }
+  const status = $("conversation-status");
+  status.textContent = "sending…";
+  status.dataset.state = "";
+  followUpController?.abort();
+  followUpController = new AbortController();
+  try {
+    await submitPrompt({
+      endpoint: bridge,
+      prompt,
+      output: stream,
+      token: cfg.token ?? null,
+      parentRunId: currentSession.runId,
+      resume: true,
+      signal: followUpController.signal,
+      enabled: animated({ reducedMotion: reduced, appDisabled: cfg.animations === false }),
+      onRun: () => { status.textContent = "running…"; },
+      onDone: () => {
+        status.textContent = "done";
+        status.dataset.state = "online";
+      },
+    });
+  } catch (err) {
+    if (err?.name !== "AbortError") appendStream(stream, `\n[error] ${err?.message ?? err}`);
+  } finally {
+    followUpController = null;
+    // refresh the transcript so the follow-up shows up as normal items.
+    if (currentSession) {
+      const session = currentSession;
+      try {
+        const detail = await reviewerCommand("session_detail", { sessionId: session.sessionId });
+        renderConversation($("conversation-items"), detail);
+      } catch { /* keep the streamed text visible */ }
+    }
+  }
+}
+
 function bindShell() {
   let lastQuickRun = null;
   const keymap = mergeKeymap(cfg.keymap ?? {});
   applyKeymap(document.body, keymap, {
     next: () => carousel.snapToIndex(carousel.activeIndex + 1),
     prev: () => carousel.snapToIndex(carousel.activeIndex - 1),
+    open: () => openConversation(currentSession ?? carousel.sessions[carousel.activeIndex]),
     search: () => toggleSearch(),
     quick: () => showQuick(),
     back: () => hidePanels(),
   });
+
+  $("cards").addEventListener("click", (event) => {
+    const card = event.target.closest(".session-card");
+    if (!card) return;
+    const index = Number(card.dataset.index);
+    openConversation(carousel.sessions[index]);
+  });
+  $("conversation-close").addEventListener("click", closeConversation);
+  $("conversation-form").addEventListener("submit", sendFollowUp);
 
   $("quick-toggle").addEventListener("click", showQuick);
   $("quick-form").addEventListener("submit", async (event) => {
@@ -117,6 +212,7 @@ function showQuick() {
 
 function hidePanels() {
   for (const id of ["quick", "session-preview", "annotate"]) $(id).classList.add("hidden");
+  closeConversation();
 }
 
 function route() {
