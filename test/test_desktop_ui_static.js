@@ -8,7 +8,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
 test("desktop ui has the required shell ids", () => {
   const html = read("index.html");
-  for (const id of ["carousel", "cards", "search", "session-preview", "annotate", "quick", "connection-state", "qt-layer"]) {
+  for (const id of ["carousel", "cards", "search", "session-preview", "annotate", "quick", "connection-state", "qt-layer", "conversation", "conversation-items", "conversation-input"]) {
     assert.match(html, new RegExp(`id="${id}"`), `missing #${id}`);
   }
 });

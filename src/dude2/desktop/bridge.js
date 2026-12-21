@@ -6,8 +6,9 @@
 
 import fs from "fs";
 import http from "http";
+import path from "path";
 import { resolveDudeVersionHash } from "../version.js";
-import { enqueueQuickRun, tailRunStream } from "./quick.js";
+import { enqueueQuickRun, newestSessionFile, tailRunStream } from "./quick.js";
 
 const BODY_LIMIT = 200_000;
 
@@ -131,9 +132,31 @@ export function createBridge({ cfg, piSdk, fsMod = fs, probe = null }) {
         const body = await readBody(req);
         const prompt = String(body?.prompt ?? "").trim();
         if (!prompt) return json(res, 400, { error: "prompt is required" });
+        // follow-up mode: when a parent run id is supplied, continue that
+        // session instead of starting a brand-new one. `resume` defaults on
+        // when a parentRunId is present; the run keeps the same transcript.
+        const parentRunId = String(body?.parentRunId ?? "").trim() || null;
+        const resume = Boolean(parentRunId) && body?.resume !== false;
+        let args = [];
+        let streamDir = null;
+        if (resume) {
+          const file = newestSessionFile(cfg.sessionDir, parentRunId, fsMod);
+          if (file) {
+            args = ["--resume-session", file];
+            streamDir = path.dirname(file);
+          }
+        }
         let enqueued;
         try {
-          enqueued = enqueueQuickRun({ enqueue: piSdk.enqueue, prompt, context: body?.context ?? null });
+          enqueued = enqueueQuickRun({
+            enqueue: piSdk.enqueue,
+            prompt,
+            context: body?.context ?? null,
+            // only set lineage when this is a fresh child; a resumed run
+            // continues the same conversation, so keep the api trigger.
+            parentRunId: resume ? null : parentRunId,
+            args,
+          });
         } catch (e) {
           return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
         }
@@ -162,6 +185,7 @@ export function createBridge({ cfg, piSdk, fsMod = fs, probe = null }) {
             cfg,
             runId,
             fsMod,
+            dir: streamDir,
             signal: ac.signal,
             onEvent: (event) => {
               if (event.type === "done") send({ type: "done", runId });

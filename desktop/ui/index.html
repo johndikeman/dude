@@ -25,6 +25,20 @@
   <section id="session-preview" class="panel hidden"></section>
   <section id="annotate" class="panel hidden"></section>
 
+  <section id="conversation" class="panel conversation hidden">
+    <header id="conversation-head">
+      <strong id="conversation-title">conversation</strong>
+      <span id="conversation-status" class="pill"></span>
+      <button id="conversation-close" type="button">close</button>
+    </header>
+    <div id="conversation-items"></div>
+    <pre id="conversation-stream" class="conversation-stream" hidden></pre>
+    <form id="conversation-form">
+      <input id="conversation-input" type="text" placeholder="add a follow-up to this conversation..." autocomplete="off">
+      <button type="submit">send</button>
+    </form>
+  </section>
+
   <section id="quick" class="panel hidden">
     <form id="quick-form">
       <input id="quick-input" type="text" placeholder="ask dude…" autocomplete="off">
