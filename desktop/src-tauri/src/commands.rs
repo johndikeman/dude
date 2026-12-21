@@ -7,10 +7,14 @@
 use crate::reviewer::{api_url, auth_header, map_session_payload};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::State;
 
-const TIMEOUT: Duration = Duration::from_secs(4);
+// sessions/overview are ~1MB json. the old 4s total timeout was enough to
+// time out over a slow tailscale path even though the endpoint was healthy;
+// it also made the health probe report reviewer=false. give the transfer room.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// shared app state: merged config + one reqwest client.
 pub struct AppState {
@@ -21,7 +25,8 @@ pub struct AppState {
 impl AppState {
     pub fn new(config: Value) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(TIMEOUT)
+            .connect_timeout(CONNECT_TIMEOUT)
+            .timeout(REQUEST_TIMEOUT)
             .build()
             .expect("failed to build http client");
         Self { config, client }
@@ -64,19 +69,44 @@ fn authorised(builder: reqwest::RequestBuilder, cfg: &Value) -> reqwest::Request
     }
 }
 
+/// format a reqwest error plus its source chain. `Display` alone is just
+/// "error sending request for url (...)" and hides the useful cause
+/// (dns/connect/tls/timeout/body).
+fn describe_error(err: &dyn std::error::Error) -> String {
+    let mut out = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        out.push_str(": ");
+        out.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    out
+}
+
 async fn send(
     state: &AppState,
     method: reqwest::Method,
     url: String,
     body: Option<Value>,
 ) -> Result<Value, String> {
-    let mut request = authorised(state.client.request(method, &url), &state.config);
+    let mut request = authorised(state.client.request(method.clone(), &url), &state.config);
     if let Some(body) = body {
         request = request.json(&body);
     }
-    let response = request.send().await.map_err(|e| format!("{url}: {e}"))?;
+    let started = Instant::now();
+    let response = request
+        .send()
+        .await
+        .map_err(|e| format!("{url}: {}", describe_error(&e)))?;
     let status = response.status();
-    let text = response.text().await.map_err(|e| format!("{url}: {e}"))?;
+    let text = response
+        .text()
+        .await
+        .map_err(|e| format!("{url}: {}", describe_error(&e)))?;
+    crate::logging::debug(
+        "http",
+        format!("{} {} -> {} in {:?}", method.as_str(), url, status, started.elapsed()),
+    );
     if !status.is_success() {
         let detail = text.trim();
         return Err(if detail.is_empty() {
