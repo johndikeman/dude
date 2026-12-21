@@ -47,6 +47,11 @@ rustPlatform.buildRustPackage {
       --set FONTCONFIG_PATH "${fontconfig.out}/etc/fonts"
       --set __EGL_VENDOR_LIBRARY_FILENAMES "${mesa}/share/glvnd/egl_vendor.d/50_mesa.json"
       --set LIBGL_DRIVERS_PATH "${mesa}/lib/dri"
+      # libgbm (separate mesa-libgbm output) is built with a default backend
+      # dir of /run/opengl-driver/lib/gbm, which dangles inside the bundle.
+      # without this webkit's gbm_create_device() returns ENOENT and reports
+      # it as a confusing "Failed to create GBM device for DRM node: <node>".
+      --set GBM_BACKENDS_PATH "${mesa}/lib/gbm"
     )
   '';
   postInstall = ''

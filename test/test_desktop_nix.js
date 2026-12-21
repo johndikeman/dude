@@ -100,6 +100,10 @@ test("prebuilt bundle carries its own EGL/fontconfig (nix-user-chroot hides host
   assert.match(pkg, /selfContainedGraphics\s*\?\s*false/);
   assert.match(pkg, /__EGL_VENDOR_LIBRARY_FILENAMES/);
   assert.match(pkg, /LIBGL_DRIVERS_PATH/);
+  // libgbm hardcodes /run/opengl-driver/lib/gbm as its backend dir, so the
+  // bundle must override GBM_BACKENDS_PATH or gbm_create_device() fails.
+  assert.match(pkg, /GBM_BACKENDS_PATH/);
+  assert.match(pkg, /\$\{mesa\}\/lib\/gbm/);
   assert.match(pkg, /FONTCONFIG_FILE/);
   assert.match(pkg, /\$\{mesa\}\/share\/glvnd\/egl_vendor\.d/);
   assert.match(pkg, /\$\{fontconfig\.out\}\/etc\/fonts\/fonts\.conf/);
