@@ -200,6 +200,38 @@ const argValue = /**
   };
 }
 
+/**
+ * decide how a run should resume from its argv. `--resume-interrupted` is
+ * SIGTERM recovery: it may fall back to the breadcrumb, uses the interrupted
+ * recovery prompt, and consumes the breadcrumb. a bare `--resume-session`
+ * (wait-runner continuation, discord thread callback, desktop follow-up)
+ * opens that explicit session as normal context continuation: it never reads
+ * or clears the breadcrumb and does not claim the run was interrupted.
+ * @param {{
+ *   argv?: string[],
+ *   breadcrumb?: {sessionFile?:string|null, ts?:string|null}|null,
+ *   exists?: (f:string)=>boolean,
+ * }} [opts]
+ */
+export function planResume({ argv = process.argv, breadcrumb = null, exists = fs.existsSync } = {}) {
+  const interrupted = argv.includes("--resume-interrupted");
+  const explicitSession = argv.includes("--resume-session");
+  if (!interrupted && !explicitSession) {
+    return { wanted: false, interrupted: false, consumeBreadcrumb: false, target: null };
+  }
+  const target = resolveResumeTarget({
+    argv,
+    breadcrumb: interrupted ? breadcrumb : null,
+    exists,
+  });
+  return {
+    wanted: true,
+    interrupted,
+    consumeBreadcrumb: interrupted,
+    target,
+  };
+}
+
 /** prompt used when a run resumes an interrupted session.  * breadcrumb
 */
 export function buildResumePrompt(breadcrumb, now = new Date()) {

@@ -106,3 +106,46 @@ test("discord message in a finished run's thread still enqueues a resume callbac
   assert.equal(entry.runId, "run-old");
   assert.match(entry.context, /run: run-old/);
 });
+
+test("dead-run thread callback passes the run's latest session via --resume-session", (t) => {
+  const { cfg, db } = fresh(t);
+  const q = enqueue(db, { source: "discord", type: "prompt", context: "first", channelId: "thread-resume" });
+  claimNext(db);
+  attachRun(db, q.id, "run-resume");
+  registerRun(cfg.agentsStateFile, { runId: "run-resume" });
+  markExited(cfg.agentsStateFile, "run-resume", 0);
+
+  const dir = path.join(cfg.sessionDir, "run-resume");
+  fs.mkdirSync(dir, { recursive: true });
+  const older = path.join(dir, "2026-01-01_old.jsonl");
+  const latest = path.join(dir, "2026-01-02_latest.jsonl");
+  fs.writeFileSync(older, "{}\n");
+  fs.writeFileSync(latest, "{}\n");
+  fs.utimesSync(older, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+  fs.utimesSync(latest, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+
+  const res = routeDiscordMessage({
+    config: cfg, db,
+    msg: { channelId: "thread-resume", content: "continue please", messageId: "m-resume" },
+  });
+  assert.equal(res.cutIn, false);
+  const entry = peekNext(db);
+  assert.equal(entry.type, "callback");
+  assert.equal(entry.runId, "run-resume");
+  assert.deepEqual(entry.args, ["--resume-session", latest]);
+
+  // a run with no session dir yet still enqueues a clean callback (no args)
+  enqueue(db, { source: "discord", type: "prompt", context: "other", channelId: "thread-nosess" });
+  claimNext(db);
+  const q2 = db.prepare("SELECT id FROM queue WHERE channel_id = ? ORDER BY id DESC LIMIT 1").get("thread-nosess");
+  attachRun(db, q2.id, "run-nosess");
+  registerRun(cfg.agentsStateFile, { runId: "run-nosess" });
+  markExited(cfg.agentsStateFile, "run-nosess", 0);
+  routeDiscordMessage({
+    config: cfg, db,
+    msg: { channelId: "thread-nosess", content: "hello", messageId: "m-nosess" },
+  });
+  const entry2 = peekNext(db);
+  assert.equal(entry2.runId, "run-nosess");
+  assert.deepEqual(entry2.args, []);
+});

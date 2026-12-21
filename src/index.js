@@ -67,7 +67,7 @@ import {
   readBreadcrumb,
   clearBreadcrumb,
   writeResumeOneShot,
-  resolveResumeTarget,
+  planResume,
   buildResumePrompt,
   appendSessionMarker,
 } from "./interrupted.js";
@@ -640,29 +640,37 @@ async function runCycle(message = null, sessionFileToResume = null) {
   }
   log(`runCycle: working directory = ${cwd}`);
 
-  // interrupted-run resume: --resume-interrupted opens the session named
-  // on the command line (preferred) or in the breadcrumb, and lets the
-  // model finish/close out its prior work. the dispatcher passes
-  // --resume-session explicitly because it consumes the breadcrumb when it
-  // enqueues the resume; another interruption before this run starts could
-  // also overwrite the breadcrumb with a different session.
-  const wantResume = process.argv.includes("--resume-interrupted");
+  // session resume: --resume-interrupted is SIGTERM recovery (opens the
+  // explicit --resume-session or the breadcrumb, uses the recovery prompt,
+  // clears the breadcrumb). a bare --resume-session (wait-runner
+  // continuation, discord callback, desktop follow-up) also opens that
+  // session, but as ordinary continuation: no breadcrumb handling and no
+  // "interrupted" recovery prompt.
+  const interruptedFlag = process.argv.includes("--resume-interrupted");
+  const resumePlan = planResume({
+    argv: process.argv,
+    breadcrumb: interruptedFlag ? readBreadcrumb({ configDir: paths.configDir }) : null,
+  });
   let resumeInfo = null;
-  if (wantResume) {
-    const bc = readBreadcrumb({ configDir: paths.configDir });
-    const target = resolveResumeTarget({ argv: process.argv, breadcrumb: bc });
-    if (target) {
-      sessionFileToResume = target.sessionFile;
-      resumeInfo = target;
-      log(
-        `runCycle: resuming interrupted run from ${target.sessionFile} (killed at ${target.ts})`,
-      );
+  if (resumePlan.wanted) {
+    if (resumePlan.target) {
+      sessionFileToResume = resumePlan.target.sessionFile;
+      if (resumePlan.interrupted) {
+        resumeInfo = resumePlan.target;
+        log(
+          `runCycle: resuming interrupted run from ${resumePlan.target.sessionFile} (killed at ${resumePlan.target.ts})`,
+        );
+      } else {
+        log(`runCycle: resuming session from ${resumePlan.target.sessionFile}`);
+      }
     } else {
       log(
-        "runCycle: --resume-interrupted set but no valid breadcrumb/session; running normally",
+        resumePlan.interrupted
+          ? "runCycle: --resume-interrupted set but no valid breadcrumb/session; running normally"
+          : "runCycle: --resume-session set but session file missing; running normally",
       );
     }
-    clearBreadcrumb(paths.configDir);
+    if (resumePlan.consumeBreadcrumb) clearBreadcrumb(paths.configDir);
   }
 
   // purpose support: dude-agent --once --purpose <name> [--context "..."]

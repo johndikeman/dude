@@ -22,7 +22,7 @@ import {
 } from "./../src/dude2/registry.js";
 import { recoverInterrupted } from "./../src/dude2/dispatcher.js";
 import { openQueue, enqueue, peekNext, claimNext, attachRun } from "./../src/dude2/queue.js";
-import { writeBreadcrumb, RESUME_ONESHOT_NAME, resolveResumeTarget } from "./../src/interrupted.js";
+import { writeBreadcrumb, RESUME_ONESHOT_NAME, resolveResumeTarget, planResume } from "./../src/interrupted.js";
 
 function tmpState() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec-")), "agents-state.json");
@@ -156,6 +156,47 @@ test("resolveResumeTarget: returns null when the named file is gone", () => {
     breadcrumb: null,
     exists: () => false,
   }), null);
+});
+
+test("planResume: bare --resume-session resumes without treating it as SIGTERM recovery", () => {
+  const plan = planResume({
+    argv: ["node", "index.js", "--once", "--resume-session", "/tmp/followup.jsonl"],
+    breadcrumb: { sessionFile: "/tmp/other.jsonl", ts: "2026-01-01T00:00:00Z" },
+    exists: (f) => f === "/tmp/followup.jsonl",
+  });
+  assert.equal(plan.wanted, true);
+  assert.equal(plan.interrupted, false);
+  assert.equal(plan.consumeBreadcrumb, false);
+  assert.equal(plan.target.sessionFile, "/tmp/followup.jsonl");
+});
+
+test("planResume: --resume-interrupted falls back to breadcrumb and consumes it", () => {
+  const plan = planResume({
+    argv: ["node", "index.js", "--resume-interrupted"],
+    breadcrumb: { sessionFile: "/tmp/interrupted.jsonl", ts: "2026-01-01T00:00:00Z" },
+    exists: (f) => f === "/tmp/interrupted.jsonl",
+  });
+  assert.equal(plan.wanted, true);
+  assert.equal(plan.interrupted, true);
+  assert.equal(plan.consumeBreadcrumb, true);
+  assert.deepEqual(plan.target, { sessionFile: "/tmp/interrupted.jsonl", ts: "2026-01-01T00:00:00Z" });
+});
+
+test("planResume: no resume flags is a no-op; missing bare session still wanted but null target", () => {
+  const none = planResume({
+    argv: ["node", "index.js", "--once"],
+    breadcrumb: { sessionFile: "/tmp/interrupted.jsonl" },
+    exists: () => true,
+  });
+  assert.deepEqual(none, { wanted: false, interrupted: false, consumeBreadcrumb: false, target: null });
+  const gone = planResume({
+    argv: ["node", "index.js", "--resume-session", "/tmp/gone.jsonl"],
+    breadcrumb: { sessionFile: "/tmp/interrupted.jsonl" },
+    exists: () => false,
+  });
+  assert.equal(gone.wanted, true);
+  assert.equal(gone.target, null);
+  assert.equal(gone.consumeBreadcrumb, false);
 });
 
 test("recoverInterrupted: a second restart reuses the running resume + its thread", () => {
