@@ -9,6 +9,7 @@ import { submitPrompt, openFullUi } from "./views/quick.js";
 import { scatterQtLayer } from "./qt.js";
 import { initJuice } from "./juice.js";
 import { mergeKeymap, applyKeymap } from "./keymap.js";
+import { log, markBooted, showBootFailure } from "./log.js";
 
 const cfg = globalThis.__DUDE2_CONFIG__ ?? {};
 const quickMode = globalThis.__DUDE2_QUICK__ === true || new URLSearchParams(location.search).get("quick") === "1";
@@ -36,23 +37,29 @@ async function detectConnection() {
     const result = await health();
     el.textContent = result?.reviewer ? "online" : "bridge up";
     el.dataset.state = result?.reviewer ? "online" : "degraded";
-  } catch {
+    log.info("health", `reviewer=${Boolean(result?.reviewer)} bridge=${Boolean(result?.bridge)}`);
+  } catch (err) {
     el.textContent = `offline · ${cfg.reviewerUrl ?? "reviewer"}`;
     el.dataset.state = "offline";
+    log.warn("health", `probe failed: ${err?.message ?? err}`);
   }
 }
 
 async function loadSessions() {
   try {
+    log.info("sessions", `loading from ${cfg.reviewerUrl ?? "reviewer"}`);
     const data = await reviewerCommand("list_sessions", {});
-    carousel.setSessions(data?.sessions ?? data ?? []);
+    const sessions = data?.sessions ?? data ?? [];
+    carousel.setSessions(sessions);
+    log.info("sessions", `rendered ${sessions.length} card(s)`);
     const focusRun = globalThis.sessionStorage?.getItem("dude2.focusRun");
     if (focusRun) {
       const index = carousel.sessions.findIndex((s) => s.runId === focusRun || s.sessionId === focusRun);
       if (index >= 0) carousel.snapToIndex(index);
       globalThis.sessionStorage?.removeItem("dude2.focusRun");
     }
-  } catch {
+  } catch (err) {
+    log.error("sessions", `load failed: ${err?.message ?? err}`);
     carousel.setSessions([]);
   }
 }
@@ -70,13 +77,16 @@ async function openConversation(session) {
   status.dataset.state = "";
   $("conversation-items").innerHTML = "";
   try {
+    log.info("conversation", `loading ${session.sessionId}`);
     const detail = await reviewerCommand("session_detail", { sessionId: session.sessionId });
     renderConversation($("conversation-items"), detail);
     status.textContent = `${(detail?.items ?? []).length} items`;
     status.dataset.state = "online";
+    log.info("conversation", `rendered ${(detail?.items ?? []).length} item(s)`);
   } catch (err) {
     status.textContent = `failed · ${err?.message ?? err}`;
     status.dataset.state = "offline";
+    log.error("conversation", `load failed: ${err?.message ?? err}`);
   }
   $("conversation-input").focus();
 }
@@ -125,7 +135,10 @@ async function sendFollowUp(event) {
       },
     });
   } catch (err) {
-    if (err?.name !== "AbortError") appendStream(stream, `\n[error] ${err?.message ?? err}`);
+    if (err?.name !== "AbortError") {
+      log.error("quick", `follow-up failed: ${err?.message ?? err}`);
+      appendStream(stream, `\n[error] ${err?.message ?? err}`);
+    }
   } finally {
     followUpController = null;
     // refresh the transcript so the follow-up shows up as normal items.
@@ -182,6 +195,7 @@ function bindShell() {
         onRun: (runId) => { lastQuickRun = runId; },
       });
     } catch (err) {
+      log.error("quick", `submit failed: ${err?.message ?? err}`);
       output.textContent += `\n[error] ${err?.message ?? err}\n(quick needs the desktop bridge — is it running at ${bridge}?)`;
     }
   });
@@ -223,14 +237,28 @@ function route() {
 }
 
 export function boot() {
-  initTheme();
-  initJuice({ reducedMotion: reduced });
-  scatterQt();
-  bindShell();
-  route();
-  detectConnection();
-  loadSessions();
-  return { carousel };
+  try {
+    log.info("boot", `booting theme=${cfg.theme ?? "midnight"} quick=${quickMode}`);
+    initTheme();
+    log.debug("boot", "theme ready");
+    initJuice({ reducedMotion: reduced });
+    scatterQt();
+    log.debug("boot", "background ready");
+    bindShell();
+    log.debug("boot", "shell bound");
+    route();
+    detectConnection();
+    loadSessions();
+    markBooted();
+    return { carousel };
+  } catch (err) {
+    log.error("boot", `boot failed: ${err?.stack ?? err}`);
+    showBootFailure(`boot failed: ${err?.message ?? err}`);
+    throw err;
+  }
 }
 
-if (typeof document !== "undefined") boot();
+if (typeof document !== "undefined") {
+  log.info("boot", "app.js loaded");
+  boot();
+}

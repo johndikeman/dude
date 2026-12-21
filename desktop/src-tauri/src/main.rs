@@ -14,20 +14,50 @@ fn main() {
 fn main() {
     use dude2_desktop::commands::{self, AppState};
     use dude2_desktop::config::{load_config, resolve_config_path, webview_script};
+    use dude2_desktop::logging;
     use std::collections::HashMap;
+    use tauri::webview::PageLoadEvent;
     use tauri::{WebviewUrl, WebviewWindowBuilder};
 
     let args: Vec<String> = std::env::args().collect();
     let quick = args.iter().any(|a| a == "--quick");
+    let verbose = args.iter().any(|a| a == "--verbose");
     let env: HashMap<String, String> = std::env::vars().collect();
+    logging::init(&env, verbose);
+    logging::install_panic_hook();
+
+    logging::info(
+        "startup",
+        format!(
+            "dude2-desktop {} pid={} mode={}",
+            env!("CARGO_PKG_VERSION"),
+            std::process::id(),
+            if quick { "quick" } else { "full" }
+        ),
+    );
+
     let path = resolve_config_path(&env, None);
+    let config_path = path.display().to_string();
+    logging::info("config", format!("loading {config_path}"));
     let (config, warning) = load_config(&path);
     if let Some(w) = warning {
-        eprintln!("dude2-desktop: {w}");
+        logging::warn("config", &w);
     }
+    let reviewer = config
+        .get("reviewerUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("<unset>");
+    let bridge = config
+        .get("bridgeUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("<unset>");
+    logging::info(
+        "config",
+        format!("reviewerUrl={reviewer} bridgeUrl={bridge} token={}", if config.get("token").is_some() || config.get("tokenFile").is_some() { "configured" } else { "none" }),
+    );
     let script = webview_script(&config, quick);
 
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .manage(AppState::new(config))
         .setup(move |app| {
             let url = if quick {
@@ -36,12 +66,31 @@ fn main() {
                 WebviewUrl::App("index.html".into())
             };
             let (width, height) = if quick { (760.0, 560.0) } else { (1100.0, 820.0) };
-            WebviewWindowBuilder::new(app, "main", url)
+            logging::info(
+                "webview",
+                format!("building main window url={url:?} size={width}x{height}"),
+            );
+            let window = WebviewWindowBuilder::new(app, "main", url)
                 .title("dude2")
                 .inner_size(width, height)
                 .resizable(true)
                 .initialization_script(script)
-                .build()?;
+                .on_page_load(|_window, payload| {
+                    let event = match payload.event() {
+                        PageLoadEvent::Started => "started",
+                        PageLoadEvent::Finished => "finished",
+                    };
+                    logging::info("webview", format!("page load {event} url={}", payload.url()));
+                })
+                .build()
+                .map_err(|err| {
+                    logging::error("webview", format!("window build failed: {err}"));
+                    err
+                })?;
+            logging::info(
+                "webview",
+                format!("window built; visible={}", window.is_visible().unwrap_or(false)),
+            );
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -53,7 +102,12 @@ fn main() {
             commands::annotate_item,
             commands::save_progress,
             commands::open_full,
+            commands::desktop_log,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run dude2-desktop");
+        .run(tauri::generate_context!());
+
+    if let Err(err) = &result {
+        logging::error("tauri", format!("run failed: {err}"));
+    }
+    result.expect("failed to run dude2-desktop");
 }

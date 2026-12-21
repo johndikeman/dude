@@ -48,3 +48,25 @@ test("quick submit surfaces bridge errors instead of failing silently", () => {
   assert.match(app, /catch \(err\)/);
   assert.match(app, /no bridge configured|bridge/);
 });
+
+test("ui boots with visible logging and a failure overlay", () => {
+  const html = read("index.html");
+  assert.match(html, /id="boot-status"/);
+  assert.match(html, /id="boot-status-error"/);
+  const bootAt = html.indexOf('src="boot.js"');
+  const appAt = html.indexOf('src="app.js"');
+  assert.ok(bootAt >= 0 && appAt > bootAt, "boot.js must run before app.js");
+
+  const app = read("app.js");
+  assert.match(app, /from "\.\/log\.js"/);
+  assert.match(app, /markBooted\(\)/);
+  assert.match(app, /boot failed/);
+
+  const boot = read("boot.js");
+  assert.match(boot, /installErrorHandlers/);
+  assert.match(boot, /startBootWatchdog/);
+
+  const log = read("log.js");
+  assert.match(log, /desktop_log/);
+  assert.match(log, /unhandledrejection/);
+});

@@ -2,6 +2,7 @@
 //! layer behind the `desktop` feature.
 
 pub mod config;
+pub mod logging;
 pub mod quick;
 pub mod reviewer;
 pub mod tailscale;
