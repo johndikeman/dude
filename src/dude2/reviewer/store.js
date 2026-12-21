@@ -15,7 +15,7 @@ import { generateTitle } from "./title.js";
 
 // bump when parseSession/cost semantics change so cached rows are re-parsed
 // even when the session file itself is unchanged.
-export const PARSER_VERSION = 4;
+export const PARSER_VERSION = 5;
 
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sessions (
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   cost_usd REAL NOT NULL DEFAULT 0,
   input_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
   turns INTEGER NOT NULL DEFAULT 0,
   tool_calls INTEGER NOT NULL DEFAULT 0,
   errors INTEGER NOT NULL DEFAULT 0,
@@ -95,6 +97,8 @@ export function openReviewDb(cfg, { fsMod = fs, openDb = /**
   ensureColumn(db, "sessions", "source", "source TEXT NOT NULL DEFAULT 'dude2'");
   ensureColumn(db, "sessions", "parser_version", "parser_version INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "sessions", "dude_version", "dude_version TEXT NOT NULL DEFAULT ''");
+  ensureColumn(db, "sessions", "cache_read_tokens", "cache_read_tokens INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "sessions", "cache_write_tokens", "cache_write_tokens INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "sessions", "parent_run_id", "parent_run_id TEXT");
   ensureColumn(db, "sessions", "item_count", "item_count INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "sessions", "progress_index", "progress_index INTEGER");
@@ -243,9 +247,10 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
     db.prepare(
       `INSERT INTO sessions (
         session_id, run_id, parent_session_id, parent_run_id, path, source, mtime, size,
-        started_at, ended_at, cached_at, parser_version, dude_version, models_json, cost_usd, input_tokens, output_tokens,
+        started_at, ended_at, cached_at, parser_version, dude_version, models_json, cost_usd,
+        input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
         turns, tool_calls, errors, item_count, title, title_generated, last_used_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(session_id) DO UPDATE SET
         run_id=excluded.run_id, parent_session_id=excluded.parent_session_id,
         parent_run_id=excluded.parent_run_id, path=excluded.path, source=excluded.source,
@@ -253,7 +258,9 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
         ended_at=excluded.ended_at, cached_at=excluded.cached_at, parser_version=excluded.parser_version,
         dude_version=excluded.dude_version, models_json=excluded.models_json,
         cost_usd=excluded.cost_usd, input_tokens=excluded.input_tokens,
-        output_tokens=excluded.output_tokens, turns=excluded.turns,
+        output_tokens=excluded.output_tokens,
+        cache_read_tokens=excluded.cache_read_tokens,
+        cache_write_tokens=excluded.cache_write_tokens, turns=excluded.turns,
         tool_calls=excluded.tool_calls, errors=excluded.errors,
         item_count=excluded.item_count,
         title=COALESCE(sessions.title, excluded.title),
@@ -277,6 +284,8 @@ export function syncSessions(cfg, db, { fsMod = fs, parse = parseSession, openDb
       summary.costUsd,
       result.inputTokens,
       result.outputTokens,
+      result.cacheReadTokens,
+      result.cacheWriteTokens,
       summary.turns,
       summary.toolCalls,
       summary.errors,
@@ -439,6 +448,8 @@ function shapeSession(row) {
     costUsd: row.cost_usd,
     inputTokens: row.input_tokens,
     outputTokens: row.output_tokens,
+    cacheReadTokens: row.cache_read_tokens,
+    cacheWriteTokens: row.cache_write_tokens,
     turns: row.turns,
     toolCalls: row.tool_calls,
     errors: row.errors,

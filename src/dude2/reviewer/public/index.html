@@ -29,6 +29,12 @@
             <option value="only">only</option>
           </select>
         </div>
+        <div class="list-tools compare-tools">
+          <label class="compare-wrap" title="estimate the same token use on another openrouter model">
+            <span class="hash-prefix">compare</span>
+            <select id="compare-model" aria-label="comparison model"></select>
+          </label>
+        </div>
         <p id="stats-line" class="muted"></p>
       </header>
       <div id="session-list" class="session-list"></div>
@@ -43,10 +49,12 @@
         </div>
         <div class="review-cost">
           <span id="accumulated-cost">$0.00</span>
+          <span id="compare-cost" class="compare-cost muted"></span>
           <span id="card-index" class="muted">0 / 0</span>
         </div>
         <div id="rating-control" aria-label="session rating"></div>
       </header>
+      <div id="cost-compare" class="cost-compare-wrap"></div>
       <p id="swipe-hint">swipe right to annotate · swipe left to close or go back · up/down to move · ←/→ keys on desktop</p>
       <div id="card-track" tabindex="0"></div>
     </section>
