@@ -7,7 +7,7 @@
 use crate::reviewer::{api_url, auth_header, map_session_payload};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use tauri::State;
 
@@ -37,13 +37,41 @@ fn ensure_system_ca_bundle() {
         "/etc/ssl/cert.pem",
         "/etc/pki/tls/certs/ca-bundle.crt",
     ];
-    if let Some(path) = CANDIDATES.iter().find(|path| Path::new(path).is_file()) {
-        std::env::set_var("SSL_CERT_FILE", path);
-        std::env::set_var("NIX_SSL_CERT_FILE", path);
-        crate::logging::info("tls", format!("using CA bundle {path}"));
+    let path = CANDIDATES
+        .iter()
+        .map(PathBuf::from)
+        .find(|path| path.is_file())
+        .or_else(find_store_ca_bundle);
+    if let Some(path) = path {
+        std::env::set_var("SSL_CERT_FILE", &path);
+        std::env::set_var("NIX_SSL_CERT_FILE", &path);
+        crate::logging::info("tls", format!("using CA bundle {}", path.display()));
     } else {
         crate::logging::warn("tls", "no system CA bundle found; https may fail");
     }
+}
+
+/// nixos `/etc/ssl/certs` entries often symlink into the host store, which the
+/// arx chroot hides. the bundle carries its own `nss-cacert` under `/nix/store`,
+/// so fall back to that immutable copy when the well-known paths dangle.
+fn find_store_ca_bundle() -> Option<PathBuf> {
+    for entry in std::fs::read_dir("/nix/store").ok()?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.contains("cacert") && !name.contains("ca-certificates") {
+            continue;
+        }
+        for rel in [
+            "etc/ssl/certs/ca-bundle.crt",
+            "etc/ssl/certs/ca-certificates.crt",
+            "etc/ssl/cert.pem",
+        ] {
+            let path = entry.path().join(rel);
+            if path.is_file() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 /// shared app state: merged config + one reqwest client.
