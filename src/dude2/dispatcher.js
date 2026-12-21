@@ -39,6 +39,7 @@ import {
   attachChannel,
   findResumeForSession,
   refreshResumeEntry,
+  failOrphanedRunning,
 } from "./queue.js";
 import {
   registerRun,
@@ -52,8 +53,8 @@ import {
   listRunning,
 } from "./registry.js";
 import {
-  readBreadcrumb,
-  clearBreadcrumb,
+  readBreadcrumbs,
+  clearBreadcrumbEntry,
   buildResumePrompt,
   RESUME_ONESHOT_NAME,
 } from "../interrupted.js";
@@ -130,12 +131,25 @@ export function recoverInterrupted({ config, db, log }) {
   const reconciled = reconcileStaleRuns(config.agentsStateFile);
   if (reconciled > 0) log("dispatcher", `interrupted-run recovery: reconciled ${reconciled} stale running entr${reconciled === 1 ? "y" : "ies"} in agents-state`);
 
-  // 2. resume: consume the breadcrumb and enqueue a resume run. the
-  // session file is passed explicitly in args because we clear the
-  // breadcrumb here: the child may start minutes later, and a second
-  // interruption in between would overwrite it with a different session.
-  const bc = readBreadcrumb({ configDir: config.configDir });
-  if (bc) {
+  // 2. orphaned queue rows: a cgroup SIGTERM can leave `running` rows for
+  // runs the new dispatcher did not spawn. fail them now so they stop
+  // blocking visibility (and so a fresh resume is not deduped against a
+  // dead row). rows for adopted live pids stay running.
+  try {
+    const liveRunIds = listRunning(config.agentsStateFile).map(/**
+     */
+    (r) => r.runId);
+    const orphaned = failOrphanedRunning(db, liveRunIds, { excludeTriggers: ["resume after interrupted run"] });
+    if (orphaned > 0) log("dispatcher", `interrupted-run recovery: failed ${orphaned} orphaned running queue row${orphaned === 1 ? "" : "s"}`);
+  } catch (e) {
+    log("dispatcher", `interrupted-run recovery: orphan queue cleanup failed (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  // 3. resume: consume every per-run breadcrumb and enqueue a resume for
+  // each. two agents killed in the same millisecond used to overwrite one
+  // shared interrupted.json; per-run files keep both recoverable.
+  const bcs = readBreadcrumbs({ configDir: config.configDir });
+  for (const bc of bcs) {
     try {
       const args = ["--resume-interrupted"];
       if (bc.sessionFile) args.push("--resume-session", bc.sessionFile);
@@ -182,13 +196,22 @@ export function recoverInterrupted({ config, db, log }) {
         });
         log("dispatcher", `interrupted-run recovery: enqueued resume of session killed ${bc.ts}`);
       }
-      clearBreadcrumb(config.configDir);
+      clearBreadcrumbEntry(config.configDir, bc);
     } catch (e) {
-      log("dispatcher", `interrupted-run recovery: resume enqueue failed (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
+      log("dispatcher", `interrupted-run recovery: resume enqueue failed for ${bc.sessionFile || bc.ts} (non-fatal): ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
-  // 3. cleanup: the dispatcher already enqueued the resume, so the v1-style
+  // 4. cleanup orphaned resume rows that had no breadcrumb to revive them.
+  try {
+    const liveRunIds = listRunning(config.agentsStateFile).map(/**
+     */
+    (r) => r.runId);
+    const leftover = failOrphanedRunning(db, liveRunIds);
+    if (leftover > 0) log("dispatcher", `interrupted-run recovery: failed ${leftover} orphaned running queue row${leftover === 1 ? "" : "s"}`);
+  } catch { /* best-effort */ }
+
+  // 5. cleanup: the dispatcher already enqueued the resume, so the v1-style
   // resume one-shot is redundant; retire it if present
   try {
     const oneshot = path.join(config.configDir, "wait-functions.d", `${RESUME_ONESHOT_NAME}.js`);

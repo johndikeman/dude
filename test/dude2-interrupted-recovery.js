@@ -21,7 +21,7 @@ import {
   listRunning,
 } from "./../src/dude2/registry.js";
 import { recoverInterrupted } from "./../src/dude2/dispatcher.js";
-import { openQueue, enqueue, peekNext, claimNext, attachRun } from "./../src/dude2/queue.js";
+import { openQueue, enqueue, peekNext, claimNext, attachRun, getEntry } from "./../src/dude2/queue.js";
 import { writeBreadcrumb, RESUME_ONESHOT_NAME, resolveResumeTarget, planResume } from "./../src/interrupted.js";
 
 function tmpState() {
@@ -271,4 +271,49 @@ test("recoverInterrupted: repeated startup with the same breadcrumb dedupes the 
   recoverInterrupted({ config, db, log: () => {} });
   const again = peekNext(db);
   assert.equal(again.id, first.id);
+});
+
+
+test("recoverInterrupted: two agents killed at the same instant both get resumed", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dude2-rec-multi-"));
+  const config = {
+    configDir: dir,
+    agentsStateFile: path.join(dir, "agents-state.json"),
+  };
+  const db = openQueue(tmpDb());
+  registerRun(config.agentsStateFile, { runId: "run-old-a", pid: null });
+  registerRun(config.agentsStateFile, { runId: "run-old-b", pid: null });
+
+  // two already-claimed queue rows, both left `running` by the kill
+  const a = enqueue(db, { source: "discord", context: "a", runId: "run-old-a" });
+  claimNext(db);
+  attachRun(db, a.id, "run-old-a");
+  const b = enqueue(db, { source: "discord", context: "b", runId: "run-old-b" });
+  claimNext(db);
+  attachRun(db, b.id, "run-old-b");
+
+  // both processes wrote their own breadcrumb (the real incident wrote to
+  // one shared file, so the desktop run erased the gambling run)
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/a.jsonl", runId: "run-old-a", configDir: dir });
+  writeBreadcrumb({ reason: "SIGTERM", sessionFile: "/tmp/sess/b.jsonl", runId: "run-old-b", configDir: dir });
+
+  const logs = [];
+  recoverInterrupted({ config, db, log: (s, m) => logs.push(`${s}: ${m}`) });
+
+  // dead rows are not left stuck in `running`
+  assert.equal(getEntry(db, a.id).status, "failed");
+  assert.equal(getEntry(db, b.id).status, "failed");
+  assert.match(getEntry(db, a.id).result, /orphaned/);
+
+  // one resume per interrupted session, with explicit session + run id
+  const resumes = db.prepare("SELECT * FROM queue WHERE trigger_text = ? ORDER BY id").all("resume after interrupted run");
+  assert.equal(resumes.length, 2);
+  const sessions = resumes.map((r) => {
+    const args = JSON.parse(r.args);
+    return args[args.indexOf("--resume-session") + 1];
+  }).sort();
+  assert.deepEqual(sessions, ["/tmp/sess/a.jsonl", "/tmp/sess/b.jsonl"]);
+  assert.deepEqual(new Set(resumes.map((r) => r.run_id)), new Set(["run-old-a", "run-old-b"]));
+  assert.ok(logs.some((l) => /failed 2 orphaned running queue rows/.test(l)));
+  assert.ok(logs.some((l) => /enqueued resume/.test(l)));
 });
