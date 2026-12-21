@@ -7,6 +7,7 @@
 use crate::reviewer::{api_url, auth_header, map_session_payload};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tauri::State;
 
@@ -16,6 +17,35 @@ use tauri::State;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// native-tls/openssl picks its CA bundle at build time. the prebuilt arx is
+/// compiled on ubuntu (where the default is `/etc/ssl/certs/ca-certificates.crt`),
+/// but nixos ships `/etc/ssl/certs/ca-bundle.crt`. without this the app fails
+/// with `unable to get local issuer certificate` on the lappie while curl on
+/// the same host works. point openssl at a real bundle before building the client.
+fn ensure_system_ca_bundle() {
+    let existing = |key: &str| {
+        std::env::var_os(key)
+            .map(|value| Path::new(&value).is_file())
+            .unwrap_or(false)
+    };
+    if existing("SSL_CERT_FILE") {
+        return;
+    }
+    const CANDIDATES: &[&str] = &[
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/ssl/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+    ];
+    if let Some(path) = CANDIDATES.iter().find(|path| Path::new(path).is_file()) {
+        std::env::set_var("SSL_CERT_FILE", path);
+        std::env::set_var("NIX_SSL_CERT_FILE", path);
+        crate::logging::info("tls", format!("using CA bundle {path}"));
+    } else {
+        crate::logging::warn("tls", "no system CA bundle found; https may fail");
+    }
+}
+
 /// shared app state: merged config + one reqwest client.
 pub struct AppState {
     pub config: Value,
@@ -24,6 +54,7 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(config: Value) -> Self {
+        ensure_system_ca_bundle();
         let client = reqwest::Client::builder()
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
