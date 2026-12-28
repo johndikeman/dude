@@ -10,9 +10,40 @@
 import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const THREAD_HISTORY_LIMIT = 50;
-// gambling button interactions are handled by a loopback service; forwarding
-// avoids a second gateway login for the same bot token.
+// gambling interactions are handled by a loopback service; forwarding avoids a
+// second gateway login for the same bot token. guild slash commands are
+// registered here too so /status, /closeout etc. appear in discord's picker.
 const GAMBLE_INTERACTION_URL = process.env.DUDE2_GAMBLE_INTERACTION_URL || "http://127.0.0.1:4789/interactions";
+const GAMBLE_COMMAND_NAMES = ["quote", "models", "status", "closeout", "reflect", "help"];
+const GAMBLE_COMMANDS = [
+  { name: "quote", description: "Quote the active ETH 15m window", options: [
+    { type: 3, name: "model", description: "Model id (optional)", required: false },
+  ] },
+  { name: "models", description: "List the gambling models" },
+  { name: "status", description: "Current period trades, net, bankroll" },
+  { name: "closeout", description: "End this period, print its summary, run the reviewer" },
+  { name: "reflect", description: "Run the calibration + tuning reflection" },
+  { name: "help", description: "List gambling commands" },
+];
+
+/**
+ * register guild slash commands. guild commands show up immediately, unlike
+ * global commands which discord can cache for up to an hour. the bot only owns
+ * the gambling commands, so replacing the guild's command set is intentional.
+ */
+export async function registerGambleCommands(client) {
+  if (!client?.guilds?.cache) return 0;
+  let registered = 0;
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      await guild.commands.set(GAMBLE_COMMANDS);
+      registered += 1;
+    } catch (err) {
+      console.error(`[gateway] slash command registration failed for ${guild.id}: ${err.message}`);
+    }
+  }
+  return registered;
+}
 const THREAD_CONTENT_MAX_CHARS = 12_000;
 const THREAD_FETCH_TIMEOUT_MS = 5_000;
 
@@ -71,20 +102,40 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
    */
   async (interaction) => {
     try {
-      if (!interaction.isButton()) return;
-      const customId = interaction.customId ?? "";
-      if (!customId.startsWith("gamble:")) return;
-      const res = await fetch(GAMBLE_INTERACTION_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      let payload = null;
+      if (interaction.isButton()) {
+        const customId = interaction.customId ?? "";
+        if (!customId.startsWith("gamble:")) return;
+        payload = {
           customId,
           userId: interaction.user?.id,
           messageId: interaction.message?.id,
           channelId: interaction.channelId,
           interactionId: interaction.id,
           token: interaction.token,
-        }),
+        };
+      } else if (interaction.isChatInputCommand()) {
+        if (!GAMBLE_COMMAND_NAMES.includes(interaction.commandName)) return;
+        const args = (interaction.options?.data || [])
+          .map((o) => String(o.value ?? ""))
+          .filter(Boolean)
+          .join(" ");
+        payload = {
+          commandName: interaction.commandName,
+          args,
+          userId: interaction.user?.id,
+          channelId: interaction.channelId,
+          guildId: interaction.guildId,
+          interactionId: interaction.id,
+          token: interaction.token,
+        };
+      } else {
+        return;
+      }
+      const res = await fetch(GAMBLE_INTERACTION_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`http ${res.status}`);
     } catch (err) {
@@ -114,6 +165,7 @@ export async function createGateway(cfg, { onMessage, isTrackedThread = () => fa
 
   if (!cfg.discordToken) throw new Error("discord token not configured");
   await client.login(cfg.discordToken);
+  await registerGambleCommands(client);
   return {
     client,
     /** recorded messages (e2e/stub use) */
