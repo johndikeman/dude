@@ -20,6 +20,12 @@ test("loadPurpose loads the prediction-markets purpose", async () => {
   assert.deepEqual(p.skillPaths, ["prediction-markets"]);
 });
 
+test("loadPurpose loads the gambling-news purpose", async () => {
+  const p = await loadPurpose("gambling-news");
+  assert.equal(p.name, "gambling-news");
+  assert.ok(p.prompt.includes("news.json"));
+});
+
 test("loadPurpose loads the meal-planner purpose", async () => {
   const p = await loadPurpose("meal-planner");
   assert.equal(p.name, "meal-planner");
