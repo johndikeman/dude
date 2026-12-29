@@ -50,12 +50,20 @@ test("full prompt encodes the task-index/task-doc/ops-log split", () => {
   assert.ok(p.includes(`- Ops log (capped): ${PATHS.agentLogFile}`));
 });
 
-test("purpose without trimBasePrompt keeps the full prompt and appends the purpose block", () => {
+test("purpose runs default to the trimmed prompt and append the purpose block", () => {
   const purpose = { name: "demo", prompt: "do the demo thing" };
+  const p = fullFor({ purpose });
+  assert.ok(!p.includes("implement the tasks/goals laid out for you"));
+  assert.ok(!p.includes("/vault/ai-tasks.md"));
+  assert.ok(p.includes("## purpose: demo"));
+  assert.ok(p.includes("do the demo thing"));
+});
+
+test("trimBasePrompt: false opts a purpose back into the full workflow", () => {
+  const purpose = { name: "demo", prompt: "do the demo thing", trimBasePrompt: false };
   const p = fullFor({ purpose });
   assert.ok(p.includes("implement the tasks/goals laid out for you"));
   assert.ok(p.includes("## purpose: demo"));
-  assert.ok(p.includes("do the demo thing"));
 });
 
 test("wait-runner context is appended when given", () => {
@@ -93,13 +101,12 @@ test("trimBasePrompt: purpose run drops task-processing boilerplate entirely", (
   assert.ok(p.includes("use lowercase writing and a semi-informal tone."));
 });
 
-test("trimBasePrompt: run is told not to log to the task file but keeps an escalation path", () => {
+test("trimmed purpose prompt has no ai-tasks dependency at all", () => {
   const purpose = { name: "demo", prompt: "do the demo thing", trimBasePrompt: true };
   const p = fullFor({ purpose });
-  assert.ok(p.includes(`do NOT process the task file (${PATHS.tasksFile})`));
-  assert.ok(p.includes("no log entries, no task marking"));
-  // escalation exception documented
-  assert.ok(p.includes("append a short note to the task file"));
+  assert.ok(!p.includes(PATHS.tasksFile));
+  assert.ok(!p.includes("task file"));
+  assert.ok(p.includes("put it in your final reply"));
 });
 
 test("trimBasePrompt: wait-runner context still lands in the trimmed prompt", () => {
