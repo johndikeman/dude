@@ -109,8 +109,9 @@ test("purpose runs get the purpose template and never the task workflow", () => 
   const p = promptFor({ purpose });
   assert.ok(p.includes("## purpose: demo"));
   assert.ok(p.includes("do the demo thing"));
-  assert.ok(p.includes("do NOT process the task file (/vault/dude2-tasks.md)"));
-  assert.ok(p.includes("append a short note to the task file"));
+  assert.ok(p.includes("standalone purpose run"));
+  assert.ok(!p.includes("/vault/dude2-tasks.md"));
+  assert.ok(!p.includes("append a short note to the task file"));
   assert.ok(p.includes("use lowercase writing and a semi-informal tone."));
   assert.ok(!p.includes("implement the tasks/goals laid out for you"));
   assert.ok(!p.includes("mark it as done in the task file"));
