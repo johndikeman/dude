@@ -7,13 +7,11 @@
  * minutes of every cycle on task triage, deploy verification and logging
  * to the task file (which even re-triggered the wait runner).
  *
- * Purposes can opt into a trimmed base prompt via `trimBasePrompt: true`
- * in their purpose module. Trimmed = identity, date, environment access,
- * tone, the purpose prompt itself and any wait-runner context — no task
- * processing, no task-file logging. If a purpose run hits something that
- * genuinely needs the main agent or john, it may append a note to the
- * task file: that change fires the wait runner, which is the escalation
- * path.
+ * Purpose runs use the trimmed base prompt by default. Trimmed = identity,
+ * date, environment access, tone, the purpose prompt itself and any
+ * wait-runner context — no task processing and no task-file/logging
+ * dependency. Set `trimBasePrompt: false` in a purpose module to opt back
+ * into the full workflow.
  */
 
 /**
@@ -73,8 +71,8 @@ your workspace is in (${paths.workingDir}).
 you have access to the gh cli, an obsidian vault, a onepassword service account for credentials, and the vps you're running in (ubuntu, nix + home-manager managed; config in johndikeman/dotfiles branch vps_nix, auto-redeployed on push).
 
 purpose-run rules:
-- do NOT process the task file (${paths.tasksFile}): no task triage, no log entries, no task marking. there is nothing for you there unless the purpose prompt or wait-runner context below says otherwise.
-- the one exception: if you hit something that genuinely requires the main agent or john's feedback, append a short note to the task file — the file watcher will invoke the main agent on the next tick, which is the intended escalation path.
+- this is a standalone purpose run. focus only on the purpose below: no task-index triage, no task docs, no task-marking, no ai-tasks dependency.
+- if you hit something that genuinely requires the main agent or john's feedback, put it in your final reply instead of writing it into a task doc.
 - if you do change code somewhere, commit to a feature branch off latest main and open a PR; otherwise leave repos alone.
 
 use lowercase writing and a semi-informal tone.
@@ -98,7 +96,7 @@ ${renderDiscordMessage(message)}
  */
 export function buildAgentPrompt({ paths, purpose = null, context = null, message = null, now = new Date() }) {
   const opts = { paths, purpose, context, message, now };
-  const trimmed = purpose && purpose.trimBasePrompt;
+  const trimmed = purpose && purpose.trimBasePrompt !== false;
   const template = trimmed ? TRIMMED_TEMPLATE : FULL_TEMPLATE;
   return template(opts);
 }

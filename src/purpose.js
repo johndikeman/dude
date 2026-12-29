@@ -7,10 +7,8 @@
  *     prompt: string,          // purpose-specific system prompt, appended
  *                              // to the base dude prompt
  *     skillPaths?: string[],   // extra skill dirs pulled into the session
- *     trimBasePrompt?: boolean // use the trimmed base prompt instead of the
- *                              // full ai-tasks-processing one (recommended:
- *                              // purpose runs shouldn't do task triage or
- *                              // log to the task file)
+ *     trimBasePrompt?: boolean // default true. set false only if the purpose
+ *                              // genuinely needs the full ai-tasks workflow.
  *   }
  *
  * The agent CLI is invoked as: dude-agent --once --purpose <name>
@@ -56,7 +54,7 @@ export async function loadPurpose(name, dir = PURPOSES_DIR) {
     description: cfg.description || "",
     prompt: cfg.prompt,
     skillPaths: Array.isArray(cfg.skillPaths) ? cfg.skillPaths : [],
-    trimBasePrompt: cfg.trimBasePrompt === true,
+    trimBasePrompt: cfg.trimBasePrompt !== false,
   };
 }
 
