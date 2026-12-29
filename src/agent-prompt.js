@@ -245,8 +245,8 @@ This is a special-purpose run: your full attention goes to the purpose below.
 ${environment(paths)}
 
 purpose-run rules:
-- do NOT process the task file (${paths.tasksFile}): no task triage, no log entries, no task marking. there is nothing for you there unless the purpose prompt or the run context below says otherwise.
-- the one exception: if you hit something that genuinely requires the main agent or john's feedback, append a short note to the task file — the file watcher will invoke the main agent on the next tick, which is the intended escalation path.
+- this is a standalone purpose run. focus only on the purpose below: no task-index triage, no task docs, no task-marking, no ai-tasks dependency.
+- if you hit something that genuinely requires the main agent or john's feedback, put it in your final reply instead of writing it into a task doc.
 - if you do change code somewhere, commit to a feature branch off latest main and open a PR; otherwise leave repos alone.
 
 ${tone()}
